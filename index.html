@@ -56,6 +56,14 @@
   #suggestions li span.c { color: var(--muted); font-size: 12px; }
   #suggestions li.active, #suggestions li:hover { background: rgba(79, 209, 255, 0.15); }
   #search-msg { font-size: 12px; color: #ff8a8a; min-height: 0; margin-top: 4px; }
+  .ind-chip {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 12px; padding: 6px 8px 6px 10px; margin-bottom: 10px; border-radius: 8px;
+    background: rgba(79, 209, 255, 0.14); border: 1px solid rgba(79, 209, 255, 0.45);
+  }
+  .ind-chip[hidden] { display: none; }
+  .ind-chip button { background: none; border: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; }
+  .ind-chip button:hover { color: var(--text); }
 
   .toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 6px 0; cursor: pointer; user-select: none; }
   .toggle input { accent-color: var(--city); width: 15px; height: 15px; cursor: pointer; }
@@ -69,6 +77,7 @@
   /* Info panel */
   #info {
     top: 16px; right: 16px; width: 320px; padding: 16px 18px;
+    max-height: calc(100vh - 80px); overflow-y: auto;
     transform: translateX(120%); transition: transform 0.35s ease; pointer-events: none;
   }
   #info.open { transform: translateX(0); pointer-events: auto; }
@@ -102,6 +111,10 @@
   .ind-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 6px; }
   .tags { display: flex; flex-wrap: wrap; gap: 6px; }
   .tag { font-size: 12px; padding: 3px 8px; border-radius: 6px; background: rgba(255, 255, 255, 0.08); }
+  button.tag { border: 1px solid transparent; color: var(--text); font-family: inherit; cursor: pointer; }
+  button.tag:hover { border-color: rgba(79, 209, 255, 0.5); }
+  button.tag.active { background: rgba(79, 209, 255, 0.22); border-color: var(--city); }
+  .stat .sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
   .coords { font-size: 11px; color: var(--muted); margin-top: 12px; }
   .routes { font-size: 12px; margin-top: 10px; color: var(--text); }
   .routes b { color: var(--muted); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; display: block; margin-bottom: 4px; }
@@ -122,7 +135,7 @@
 
   @media (max-width: 700px) {
     #controls { width: calc(100vw - 32px); }
-    #info { top: auto; bottom: 56px; left: 16px; right: 16px; width: auto; transform: translateY(140%); }
+    #info { top: auto; bottom: 56px; left: 16px; right: 16px; width: auto; max-height: 55vh; transform: translateY(140%); }
     #info.open { transform: translateY(0); }
   }
 </style>
@@ -141,6 +154,11 @@
     <div id="search-msg"></div>
   </div>
 
+  <div id="ind-chip" class="ind-chip" hidden>
+    <span>Highlighting <b id="ind-name"></b> · <span id="ind-count"></span></span>
+    <button id="ind-clear" title="Clear highlight (Esc)" aria-label="Clear highlight">×</button>
+  </div>
+
   <label class="toggle"><input type="checkbox" id="tg-cities" checked /><span class="swatch city"></span>Major cities</label>
   <label class="toggle"><input type="checkbox" id="tg-hubs" checked /><span class="swatch hub"></span>Economic centres</label>
   <label class="toggle"><input type="checkbox" id="tg-capitals" checked /><span class="swatch capital"></span>Capitals</label>
@@ -148,7 +166,7 @@
   <label class="toggle"><input type="checkbox" id="tg-daynight" checked />Day / night (live)</label>
   <label class="toggle"><input type="checkbox" id="tg-rotate" checked />Auto-rotate</label>
 
-  <div class="hint">Drag to spin · Scroll to zoom · Click a city or trade route for details · Click empty globe to deselect.<br />Point size reflects metro population. Zoom in for more labels.</div>
+  <div class="hint">Drag to spin · Scroll to zoom · Click a city or trade route for details · Click an industry to highlight it · Click empty globe to deselect.<br />Point size reflects metro population. Zoom in for more labels.</div>
 </div>
 
 <div id="info" class="panel" aria-live="polite">
@@ -211,6 +229,26 @@
     : selected ? (a.fromId === selected.id || a.toId === selected.id) : null;
   // The 3D label font has no accented glyphs, so labels use plain letters
   const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  // GDP per capita in US$ (gdp is billions, pop is millions)
+  const perCapita = c => (c.gdp * 1e9) / (c.pop * 1e6);
+  const fmtUsd = n => '$' + (Math.round(n / 100) * 100).toLocaleString('en-US');
+
+  // Minutes a time zone is ahead of UTC at a given moment
+  function tzOffsetMin(tz, date) {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+    }).formatToParts(date);
+    const v = Object.fromEntries(parts.map(p => [p.type, p.value]));
+    const asUtc = Date.UTC(+v.year, +v.month - 1, +v.day, +v.hour % 24, +v.minute);
+    return Math.round((asUtc - Math.floor(date.getTime() / 60000) * 60000) / 60000);
+  }
+  const fmtHm = min => `${Math.floor(min / 60)}${min % 60 ? `:${String(min % 60).padStart(2, '0')}` : ''}`;
+  const fmtOffset = min => `UTC${min < 0 ? '−' : '+'}${fmtHm(Math.abs(min))}`;
+  function fmtDiff(min) {
+    if (!min) return 'same time as you';
+    const a = Math.abs(min), h = Math.floor(a / 60), m = a % 60;
+    return `${h ? `${h} h` : ''}${h && m ? ' ' : ''}${m ? `${m} min` : ''} ${min > 0 ? 'ahead of' : 'behind'} you`;
+  }
 
   // Great-circle helpers (degrees in, radians/degrees out)
   const toRad = d => d * Math.PI / 180, toDeg = r => r * 180 / Math.PI;
@@ -250,6 +288,9 @@
   let selectedArc = null;
   let pov = { lat: 25, lng: 10, altitude: 2.4 };
   let labelTimer = 0, lastLabelPov = null;
+  let highlightIndustry = null;
+  let clockTimer = 0;
+  const matchesInd = c => !highlightIndustry || c.ind.includes(highlightIndustry);
 
   // A city shows if any of its categories is switched on
   const isVisible = c => (c.hub && state.hubs) || (c.capital && state.capitals) || (isMajor(c) && state.cities);
@@ -262,7 +303,7 @@
     const always = vis.filter(c => c.hub || isFocused(c));
     if (pov.altitude >= LABEL_ZOOM) return always;
     const reach = 25 + pov.altitude * 30; // degrees from the view centre
-    const near = vis.filter(c => !c.hub && !isFocused(c)
+    const near = vis.filter(c => !c.hub && !isFocused(c) && matchesInd(c)
       && toDeg(gcDistance(pov.lat, pov.lng, c.lat, c.lng)) < reach)
       .sort((a, b) => b.pop - a.pop)
       .slice(0, LABEL_MAX);
@@ -291,7 +332,7 @@
     // City points
     .pointLat('lat')
     .pointLng('lng')
-    .pointColor(c => COLORS[typeOf(c)])
+    .pointColor(c => (isFocused(c) || matchesInd(c) ? COLORS[typeOf(c)] : `rgba(${RGB[kindOf(c)]},0.15)`))
     .pointRadius(c => radiusOf(c) * (isFocused(c) ? 1.35 : 1))
     .pointAltitude(altitudeOf)
     .pointResolution(12)
@@ -325,7 +366,7 @@
     .labelDotRadius(0)
     .labelIncludeDot(false)
     .labelAltitude(c => altitudeOf(c) + 0.004)
-    .labelColor(c => (isFocused(c) ? '#ffffff' : LABEL_COLORS[kindOf(c)]))
+    .labelColor(c => (isFocused(c) ? '#ffffff' : matchesInd(c) ? LABEL_COLORS[kindOf(c)] : 'rgba(200, 210, 230, 0.2)'))
     .labelResolution(2)
     .labelLabel(c => `<div class="tooltip"><b>${esc(c.name)}</b> · ${esc(c.country)}</div>`)
     .onLabelClick(c => selectCity(c))
@@ -469,8 +510,9 @@
 
     world
       .pointsData(vis)
-      .ringsData(vis.filter(c => c.hub || isFocused(c)))
+      .ringsData(vis.filter(c => isFocused(c) || (highlightIndustry ? matchesInd(c) : c.hub)))
       .labelsData(labelledCities(vis));
+    updateIndustryChip(vis);
   }
 
   // Re-pick labels shortly after the camera stops moving
@@ -513,6 +555,7 @@
 
   function selectCity(c) {
     if (!c) return;
+    stopClock();
     selected = c;
     selectedArc = null;
     setAutoRotate(false);
@@ -537,18 +580,60 @@
       <div class="stats">
         <div class="stat"><div class="label">Metro population</div><div class="value">~${fmtPop(c.pop)}</div></div>
         <div class="stat"><div class="label">Metro GDP</div><div class="value">~${fmtGdp(c.gdp)}</div></div>
+        <div class="stat"><div class="label">GDP per capita</div><div class="value">~${fmtUsd(perCapita(c))}</div></div>
+        <div class="stat"><div class="label">Local time</div><div class="value" id="local-time">—</div><div class="sub" id="local-offset"></div></div>
       </div>
       <div class="ind-title">Key industries</div>
-      <div class="tags">${c.ind.map(i => `<span class="tag">${esc(i)}</span>`).join('')}</div>
+      <div class="tags">${c.ind.map(i => `<button class="tag${i === highlightIndustry ? ' active' : ''}" data-ind="${esc(i)}" title="Highlight every city with ${esc(i)}">${esc(i)}</button>`).join('')}</div>
       ${routes.length ? `<div class="routes"><b>Trade links</b>${routes.map(cityLink).join(' · ')}</div>` : ''}
       <div class="coords">${fmtCoord(c.lat, c.lng)} · figures approximate</div>`;
     infoEl.classList.add('open');
+    startClock(c);
   }
+
+  // Live local time for the open city
+  function startClock(c) {
+    const timeEl = document.getElementById('local-time'), offEl = document.getElementById('local-offset');
+    let fmt;
+    try {
+      fmt = new Intl.DateTimeFormat(undefined, { timeZone: c.tz, weekday: 'short', hour: 'numeric', minute: '2-digit' });
+    } catch {
+      return; // unknown time zone: leave the dash
+    }
+    const tick = () => {
+      const now = new Date();
+      const off = tzOffsetMin(c.tz, now);
+      timeEl.textContent = fmt.format(now);
+      offEl.textContent = `${fmtOffset(off)} · ${fmtDiff(off + now.getTimezoneOffset())}`;
+    };
+    tick();
+    clockTimer = setInterval(tick, 1000);
+  }
+  function stopClock() { clearInterval(clockTimer); clockTimer = 0; }
+
+  // ---------- Industry highlight ----------
+  const chipEl = document.getElementById('ind-chip');
+  function setIndustry(ind) {
+    highlightIndustry = ind && ind !== highlightIndustry ? ind : null;
+    infoBody.querySelectorAll('[data-ind]').forEach(b => b.classList.toggle('active', b.dataset.ind === highlightIndustry));
+    lastLabelPov = null;
+    refreshLayers();
+    restyle();
+  }
+  function updateIndustryChip(vis) {
+    chipEl.hidden = !highlightIndustry;
+    if (!highlightIndustry) return;
+    const n = vis.filter(c => c.ind.includes(highlightIndustry)).length;
+    document.getElementById('ind-name').textContent = highlightIndustry;
+    document.getElementById('ind-count').textContent = `${n} ${n === 1 ? 'city' : 'cities'}`;
+  }
+  document.getElementById('ind-clear').addEventListener('click', () => setIndustry(null));
 
   const cityLink = id => `<button class="link" data-city="${esc(id)}">${esc(byId.get(id).name)}</button>`;
 
   function selectRoute(a) {
     if (!a) return;
+    stopClock();
     selectedArc = a;
     selected = null;
     setAutoRotate(false);
@@ -574,6 +659,7 @@
   }
 
   function clearSelection() {
+    stopClock();
     infoEl.classList.remove('open');
     if (!selected && !selectedArc) return;
     selected = null;
@@ -586,6 +672,8 @@
   infoBody.addEventListener('click', e => {
     const btn = e.target.closest('[data-city]');
     if (btn) selectCity(byId.get(btn.dataset.city));
+    const tag = e.target.closest('[data-ind]');
+    if (tag) setIndustry(tag.dataset.ind);
   });
 
   // ---------- Toggles ----------
@@ -684,7 +772,9 @@
 
   // ---------- Global keys & resize ----------
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && document.activeElement !== searchEl) clearSelection();
+    if (e.key === 'Escape' && document.activeElement !== searchEl) {
+      if (highlightIndustry) setIndustry(null); else clearSelection();
+    }
     if (e.key === '/' && document.activeElement !== searchEl) { e.preventDefault(); searchEl.focus(); }
   });
 

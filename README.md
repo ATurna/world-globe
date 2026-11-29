@@ -4,7 +4,8 @@ An interactive 3D globe showing every national capital, the world's largest citi
 
 ## Features
 - Spin and zoom the globe
-- Click a city for population, GDP and key industries
+- Click a city for population, GDP, GDP per capita, live local time and key industries
+- Click an industry to highlight every city that has it
 - Toggle major cities, capitals, economic hubs and trade routes
 - Zoom in to see labels for capitals and major cities nearby
 - Click a trade route to frame it and see its distance; the selected city's or route's links are highlighted
