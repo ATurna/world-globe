@@ -35,8 +35,26 @@
 
   /* Controls */
   #controls { top: 16px; left: 16px; width: 280px; padding: 14px 16px; }
+  #controls { max-height: calc(100vh - 32px); overflow-y: auto; }
+  .controls-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
   #controls h1 { font-size: 16px; margin: 0 0 2px; letter-spacing: 0.3px; }
   #controls .sub { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+  #controls-toggle {
+    flex-shrink: 0; width: 28px; height: 28px; margin: -4px -6px 0 0; border-radius: 6px;
+    background: none; border: 1px solid transparent; color: var(--muted); cursor: pointer;
+    font-size: 14px; line-height: 1; transition: transform 0.2s;
+  }
+  #controls-toggle:hover { color: var(--text); border-color: var(--border); }
+  #controls.collapsed { width: auto; padding-bottom: 10px; }
+  #controls.collapsed #controls-body { display: none; }
+  #controls.collapsed h1 { margin: 0; }
+  #controls.collapsed #controls-toggle { transform: rotate(-90deg); }
+  .panel-actions { margin-top: 12px; }
+  .copy-link {
+    font-size: 12px; padding: 5px 10px; border-radius: 6px; cursor: pointer; font-family: inherit;
+    background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border); color: var(--text);
+  }
+  .copy-link:hover { border-color: rgba(79, 209, 255, 0.5); }
   .search-wrap { position: relative; margin-bottom: 12px; }
   #search {
     width: 100%; padding: 8px 10px; font-size: 14px;
@@ -148,7 +166,11 @@
 <div id="loading">Loading globe…</div>
 
 <div id="controls" class="panel">
-  <h1>🌍 World Cities &amp; Economic Hubs</h1>
+  <div class="controls-head">
+    <h1>🌍 World Cities &amp; Economic Hubs</h1>
+    <button id="controls-toggle" aria-expanded="true" aria-controls="controls-body" title="Collapse panel">▾</button>
+  </div>
+  <div id="controls-body">
   <div class="sub" id="sub-count">Major cities, capitals, economic centres and trade routes</div>
 
   <div class="search-wrap">
@@ -171,6 +193,7 @@
   <label class="toggle"><input type="checkbox" id="tg-rotate" checked />Auto-rotate</label>
 
   <div class="hint">Drag to spin · Scroll to zoom · Click a city or trade route for details · Click an industry to highlight it · Click empty globe to deselect.<br />Point size reflects metro population. Zoom in for more labels.</div>
+  </div>
 </div>
 
 <div id="info" class="panel" aria-live="polite">
@@ -619,7 +642,7 @@
       ${routes.length ? `<div class="routes"><b>Trade links</b>${routes.map(cityLink).join(' · ')}</div>` : ''}
       ${portsByCity.has(c.id) ? `<div class="routes"><b>Ports</b>${portsByCity.get(c.id).map(portLink).join(' · ')}</div>` : ''}
       <div class="coords">${fmtCoord(c.lat, c.lng)} · figures approximate</div>`;
-    infoEl.classList.add('open');
+    openInfo(c.id);
     startClock(c);
   }
 
@@ -688,7 +711,7 @@
       </div>
       ${city ? `<div class="routes"><b>Nearest city</b>${cityLink(city.id)}</div>` : ''}
       <div class="coords">${fmtCoord(p.lat, p.lng)} · figures approximate</div>`;
-    infoEl.classList.add('open');
+    openInfo(`port/${p.id.replace(/^port-/, '')}`);
   }
 
   function selectRoute(a) {
@@ -716,11 +739,21 @@
         <div class="stat"><div class="label">Combined metro GDP</div><div class="value">~${fmtGdp(s.gdp + e.gdp)}</div></div>
       </div>
       <div class="coords">${esc(s.country)} → ${esc(e.country)} · route illustrative, figures approximate</div>`;
+    openInfo(`route/${a.fromId}/${a.toId}`);
+  }
+
+  function openInfo(hash) {
+    infoBody.insertAdjacentHTML('beforeend',
+      '<div class="panel-actions"><button class="copy-link" data-copy-link>Copy link</button></div>');
     infoEl.classList.add('open');
+    setHash(hash);
+    // On phones the info sheet and the controls compete for space
+    if (isPhone()) setControlsCollapsed(true, false);
   }
 
   function clearSelection() {
     stopClock();
+    setHash('');
     infoEl.classList.remove('open');
     if (!selected && !selectedArc && !selectedPort) return;
     selected = null;
@@ -734,6 +767,8 @@
   infoBody.addEventListener('click', e => {
     const btn = e.target.closest('[data-city]');
     if (btn) selectCity(byId.get(btn.dataset.city));
+    const copyBtn = e.target.closest('[data-copy-link]');
+    if (copyBtn) copyLink(copyBtn);
     const portBtn = e.target.closest('[data-port]');
     if (portBtn) selectPort(portById.get(portBtn.dataset.port));
     const tag = e.target.closest('[data-ind]');
@@ -843,7 +878,11 @@
     if (e.key === 'Escape' && document.activeElement !== searchEl) {
       if (highlightIndustry) setIndustry(null); else clearSelection();
     }
-    if (e.key === '/' && document.activeElement !== searchEl) { e.preventDefault(); searchEl.focus(); }
+    if (e.key === '/' && document.activeElement !== searchEl) {
+      e.preventDefault();
+      setControlsCollapsed(false, false);
+      searchEl.focus();
+    }
   });
 
   window.addEventListener('resize', () => {
@@ -854,8 +893,86 @@
     `${CITIES.length} cities · ${CITIES.filter(c => c.capital).length} capitals · ` +
     `${CITIES.filter(c => c.hub).length} economic centres · ${PORTS.length} ports`;
 
+  // ---------- Shareable links ----------
+  // #tokyo-jp or #Tokyo opens a city, #route/<from>/<to> a route, #port/<id> a port
+  function setHash(hash) {
+    const url = location.pathname + location.search + (hash ? `#${hash}` : '');
+    if (url !== location.pathname + location.search + location.hash) history.replaceState(null, '', url);
+  }
+
+  function findCityOrPort(key) {
+    const k = normalize(key);
+    return byId.get(k) || portById.get(k) || portById.get(`port-${k}`)
+      || CITIES.find(c => normalize(c.name) === k) || PORTS.find(p => normalize(p.name) === k);
+  }
+
+  function applyHash() {
+    let raw = location.hash.slice(1);
+    try { raw = decodeURIComponent(raw); } catch { /* keep the raw text */ }
+    raw = raw.trim();
+    if (!raw) return;
+    const [kind, ...rest] = raw.split('/');
+    let ok = false;
+    if (kind.toLowerCase() === 'route' && rest.length === 2) {
+      const [a, b] = rest.map(r => (findCityOrPort(r) || {}).id);
+      const arc = ARCS.find(x => (x.fromId === a && x.toId === b) || (x.fromId === b && x.toId === a));
+      if (arc) {
+        if (!state.arcs) document.getElementById('tg-arcs').click();
+        selectRoute(arc);
+        ok = true;
+      }
+    } else if (kind.toLowerCase() === 'port' && rest.length === 1) {
+      const p = portById.get(`port-${normalize(rest[0])}`) || PORTS.find(x => normalize(x.name) === normalize(rest[0]));
+      if (p) {
+        if (!state.ports) document.getElementById('tg-ports').click();
+        selectPort(p);
+        ok = true;
+      }
+    } else {
+      const item = findCityOrPort(raw);
+      if (item) {
+        if (item.isPort) selectPort(item); else selectCity(item);
+        ok = true;
+      }
+    }
+    if (!ok) msgEl.textContent = `The link "#${raw}" doesn't match a city, port or route.`;
+  }
+
+  async function copyLink(btn) {
+    const url = location.href;
+    try {
+      await navigator.clipboard.writeText(url);
+      btn.textContent = 'Link copied';
+    } catch {
+      window.prompt('Copy this link:', url);
+    }
+    setTimeout(() => { btn.textContent = 'Copy link'; }, 1600);
+  }
+
+  // ---------- Collapsible controls ----------
+  const controlsEl = document.getElementById('controls');
+  const controlsToggle = document.getElementById('controls-toggle');
+  const COLLAPSE_KEY = 'worldGlobe.controlsCollapsed';
+  const isPhone = () => window.matchMedia('(max-width: 700px)').matches;
+
+  function setControlsCollapsed(collapsed, remember = true) {
+    controlsEl.classList.toggle('collapsed', collapsed);
+    controlsToggle.setAttribute('aria-expanded', String(!collapsed));
+    controlsToggle.title = collapsed ? 'Expand panel' : 'Collapse panel';
+    if (remember) {
+      try { localStorage.setItem(COLLAPSE_KEY, collapsed ? '1' : '0'); } catch { /* storage may be blocked */ }
+    }
+  }
+  controlsToggle.addEventListener('click', () => setControlsCollapsed(!controlsEl.classList.contains('collapsed')));
+
+  let savedCollapse = null;
+  try { savedCollapse = localStorage.getItem(COLLAPSE_KEY); } catch { /* storage may be blocked */ }
+  setControlsCollapsed(savedCollapse === null ? isPhone() : savedCollapse === '1', false);
+
   refreshLayers();
   refreshArcs();
+  applyHash();
+  window.addEventListener('hashchange', applyHash);
 })();
 </script>
 </body>
