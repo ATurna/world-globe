@@ -6,6 +6,9 @@ An interactive 3D globe showing major world cities, economic centers and trade r
 - Spin and zoom the globe
 - Click a city for population, GDP and key industries
 - Toggle cities, economic hubs and trade routes
+- Click a trade route to frame it and see its distance; the selected city's or route's links are highlighted
+- Live day/night terminator with city lights on the night side
+- Click empty globe (or press Esc) to deselect
 
 ## How to run
 Open `index.html` in any modern browser, or use the live link below.

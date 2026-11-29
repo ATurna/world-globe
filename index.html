@@ -83,6 +83,13 @@
   }
   .badge.hub { background: rgba(255, 182, 39, 0.18); color: var(--hub); border: 1px solid rgba(255, 182, 39, 0.5); }
   .badge.city { background: rgba(79, 209, 255, 0.15); color: var(--city); border: 1px solid rgba(79, 209, 255, 0.45); }
+  .badge.route { background: rgba(255, 79, 163, 0.15); color: #ff8cc6; border: 1px solid rgba(255, 79, 163, 0.45); }
+  .link {
+    background: none; border: none; padding: 0; font: inherit; color: var(--city);
+    cursor: pointer; text-decoration: underline; text-decoration-color: rgba(79, 209, 255, 0.4); text-underline-offset: 2px;
+  }
+  .link:hover { text-decoration-color: var(--city); }
+  #info h2 .link { color: inherit; text-decoration-color: rgba(255, 255, 255, 0.3); }
   .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
   .stat { background: rgba(255, 255, 255, 0.05); border-radius: 8px; padding: 8px 10px; }
   .stat .label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
@@ -132,9 +139,10 @@
   <label class="toggle"><input type="checkbox" id="tg-cities" checked /><span class="swatch city"></span>Major cities</label>
   <label class="toggle"><input type="checkbox" id="tg-hubs" checked /><span class="swatch hub"></span>Economic centres</label>
   <label class="toggle"><input type="checkbox" id="tg-arcs" checked /><span class="swatch arc"></span>Trade routes</label>
+  <label class="toggle"><input type="checkbox" id="tg-daynight" checked />Day / night (live)</label>
   <label class="toggle"><input type="checkbox" id="tg-rotate" checked />Auto-rotate</label>
 
-  <div class="hint">Drag to spin · Scroll to zoom · Click a city for details.<br />Point size reflects metro population.</div>
+  <div class="hint">Drag to spin · Scroll to zoom · Click a city or trade route for details · Click empty globe to deselect.<br />Point size reflects metro population.</div>
 </div>
 
 <div id="info" class="panel" aria-live="polite">
@@ -146,7 +154,7 @@
   ⓘ All figures (metro population, metro GDP in nominal US$, industries, routes) are approximate estimates for illustration only.
 </div>
 
-<script src="https://unpkg.com/globe.gl@2/dist/globe.gl.min.js"></script>
+<script src="https://unpkg.com/globe.gl@2.46.2/dist/globe.gl.min.js"></script>
 <script>
 (() => {
   'use strict';
@@ -256,7 +264,41 @@
   const fmtPop = m => m >= 1 ? `${m.toFixed(1)} million` : `${Math.round(m * 1000)}k`;
   const fmtGdp = b => b >= 1000 ? `$${(b / 1000).toFixed(1)} trillion` : `$${Math.round(b)} billion`;
   const fmtCoord = (lat, lng) => `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lng).toFixed(2)}°${lng >= 0 ? 'E' : 'W'}`;
-  const typeOf = c => (c === selected ? 'selected' : c.hub ? 'hub' : 'city');
+  const fmtKm = km => `${Math.round(km / 10) * 10}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + ' km';
+  // A city is "focused" if selected, or an endpoint of the selected route
+  const isFocused = c => c === selected || (selectedArc && (c.name === selectedArc.from || c.name === selectedArc.to));
+  const typeOf = c => (isFocused(c) ? 'selected' : c.hub ? 'hub' : 'city');
+  // true = highlighted, false = dimmed, null = nothing selected (normal)
+  const arcFocus = a => selectedArc ? a === selectedArc
+    : selected ? (a.from === selected.name || a.to === selected.name) : null;
+
+  // Great-circle helpers (degrees in, radians/degrees out)
+  const toRad = d => d * Math.PI / 180, toDeg = r => r * 180 / Math.PI;
+  function gcDistance(lat1, lng1, lat2, lng2) {
+    const [p1, p2, dl] = [toRad(lat1), toRad(lat2), toRad(lng2 - lng1)];
+    const h = Math.sin((p2 - p1) / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+    return 2 * Math.asin(Math.min(1, Math.sqrt(h))); // radians
+  }
+  function gcMidpoint(lat1, lng1, lat2, lng2) {
+    const [p1, p2, l1, dl] = [toRad(lat1), toRad(lat2), toRad(lng1), toRad(lng2 - lng1)];
+    const bx = Math.cos(p2) * Math.cos(dl), by = Math.cos(p2) * Math.sin(dl);
+    const lat = Math.atan2(Math.sin(p1) + Math.sin(p2), Math.sqrt((Math.cos(p1) + bx) ** 2 + by ** 2));
+    const lng = l1 + Math.atan2(by, Math.cos(p1) + bx);
+    return { lat: toDeg(lat), lng: ((toDeg(lng) + 540) % 360) - 180 };
+  }
+
+  // Subsolar point (NOAA approximation, accurate to well under a degree)
+  function subsolarPoint(date) {
+    const start = Date.UTC(date.getUTCFullYear(), 0, 1);
+    const utcMin = date.getUTCHours() * 60 + date.getUTCMinutes() + date.getUTCSeconds() / 60;
+    const g = 2 * Math.PI / 365 * (Math.floor((date.getTime() - start) / 864e5) + (utcMin / 60 - 12) / 24);
+    const eqTime = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g)
+      - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+    const decl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g)
+      + 0.000907 * Math.sin(2 * g) - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+    const lng = -(utcMin + eqTime - 720) / 4;
+    return { lat: toDeg(decl), lng: ((lng + 540) % 360) - 180 };
+  }
 
   // Point size from metro population (sqrt keeps area roughly proportional)
   const radiusOf = c => 0.18 + Math.sqrt(c.pop) * 0.09;
@@ -265,6 +307,7 @@
   // ---------- State ----------
   const state = { cities: true, hubs: true, arcs: true };
   let selected = null;
+  let selectedArc = null;
 
   const visibleCities = () => CITIES.filter(c => (c.hub ? state.hubs : state.cities));
 
@@ -291,7 +334,7 @@
     .pointLat('lat')
     .pointLng('lng')
     .pointColor(c => COLORS[typeOf(c)])
-    .pointRadius(c => radiusOf(c) * (c === selected ? 1.35 : 1))
+    .pointRadius(c => radiusOf(c) * (isFocused(c) ? 1.35 : 1))
     .pointAltitude(altitudeOf)
     .pointResolution(16)
     .pointsMerge(false)
@@ -311,9 +354,9 @@
       const rgb = RGB[typeOf(c)];
       return t => `rgba(${rgb},${Math.max(0, 1 - t)})`;
     })
-    .ringMaxRadius(c => (c === selected ? 5 : c.hub ? 3.2 : 1.8) * (0.7 + Math.sqrt(c.pop) * 0.08))
-    .ringPropagationSpeed(c => (c === selected ? 3 : c.hub ? 1.6 : 1.1))
-    .ringRepeatPeriod(c => (c === selected ? 600 : c.hub ? 1100 : 1600))
+    .ringMaxRadius(c => (isFocused(c) ? 5 : c.hub ? 3.2 : 1.8) * (0.7 + Math.sqrt(c.pop) * 0.08))
+    .ringPropagationSpeed(c => (isFocused(c) ? 3 : c.hub ? 1.6 : 1.1))
+    .ringRepeatPeriod(c => (isFocused(c) ? 600 : c.hub ? 1100 : 1600))
     .ringAltitude(0.0015)
 
     // Labels for economic centres
@@ -324,14 +367,16 @@
     .labelDotRadius(0)
     .labelIncludeDot(false)
     .labelAltitude(c => altitudeOf(c) + 0.004)
-    .labelColor(c => (c === selected ? '#ffffff' : 'rgba(255, 214, 140, 0.9)'))
+    .labelColor(c => (isFocused(c) ? '#ffffff' : 'rgba(255, 214, 140, 0.9)'))
     .labelResolution(2)
     .labelLabel(c => `<div class="tooltip"><b>${esc(c.name)}</b> · ${esc(c.country)}</div>`)
     .onLabelClick(c => selectCity(c))
 
     // Trade route arcs
-    .arcColor(() => ['rgba(255, 209, 102, 0.95)', 'rgba(255, 79, 163, 0.95)'])
-    .arcStroke(0.45)
+    .arcColor(a => (arcFocus(a) === false
+      ? ['rgba(255, 209, 102, 0.12)', 'rgba(255, 79, 163, 0.12)']
+      : ['rgba(255, 209, 102, 0.95)', 'rgba(255, 79, 163, 0.95)']))
+    .arcStroke(a => (arcFocus(a) === true ? 0.9 : 0.45))
     .arcDashLength(0.4)
     .arcDashGap(0.25)
     .arcDashInitialGap(() => Math.random())
@@ -339,6 +384,7 @@
     .arcAltitudeAutoScale(0.4)
     .arcsTransitionDuration(800)
     .arcLabel(a => `<div class="tooltip"><b>${esc(a.from)} ⇄ ${esc(a.to)}</b><br/>${esc(a.label)}</div>`)
+    .onArcClick(a => selectRoute(a))
 
     // Country borders (filled once the GeoJSON loads)
     .polygonCapColor(() => 'rgba(0,0,0,0)')
@@ -346,8 +392,12 @@
     .polygonStrokeColor(() => 'rgba(255,255,255,0.35)')
     .polygonAltitude(0.003)
     .polygonsTransitionDuration(0)
+    .onPolygonClick(() => clearSelection())
 
-    .onGlobeReady(() => { loadingEl.style.display = 'none'; });
+    // Clicking empty globe surface (ocean, or land via the border polygons above) deselects
+    .onGlobeClick(() => clearSelection())
+
+    .onGlobeReady(() => { loadingEl.style.display = 'none'; loadNightLights(); });
 
   // Fallback in case onGlobeReady never fires (e.g. texture blocked)
   setTimeout(() => { loadingEl.style.display = 'none'; }, 8000);
@@ -363,6 +413,68 @@
   controls.dampingFactor = 0.1;
   controls.minDistance = 130;
   controls.maxDistance = 900;
+
+  // ---------- Day / night terminator ----------
+  // Patches globe.gl's default MeshPhongMaterial: darkens the side facing away from the
+  // sun and blends in a city-lights texture there. Uniform values are plain arrays so we
+  // don't need a separate copy of three.js.
+  const DN = {
+    uSunDir: { value: [1, 0, 0] },
+    uNightMap: { value: null },
+    uHasNight: { value: 0 },
+    uDayNight: { value: 1 }
+  };
+  const globeMat = world.globeMaterial();
+  globeMat.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, DN);
+    shader.vertexShader = 'varying vec3 vDnNormal;\nvarying vec2 vDnUv;\n' + shader.vertexShader.replace(
+      '#include <beginnormal_vertex>',
+      '#include <beginnormal_vertex>\n  vDnNormal = normalize(mat3(modelMatrix) * objectNormal);\n  vDnUv = uv;');
+    shader.fragmentShader = [
+      'uniform vec3 uSunDir;', 'uniform sampler2D uNightMap;', 'uniform float uHasNight;', 'uniform float uDayNight;',
+      'varying vec3 vDnNormal;', 'varying vec2 vDnUv;', ''
+    ].join('\n') + shader.fragmentShader.replace('#include <tonemapping_fragment>', `
+      {
+        float dayMix = smoothstep(-0.08, 0.12, dot(normalize(vDnNormal), uSunDir));
+        vec3 nightCol = gl_FragColor.rgb * 0.12;
+        if (uHasNight > 0.5) nightCol += texture2D(uNightMap, vDnUv).rgb * 1.3;
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(nightCol, gl_FragColor.rgb, dayMix), uDayNight);
+      }
+      #include <tonemapping_fragment>`);
+  };
+  globeMat.customProgramCacheKey = () => 'globe-day-night';
+  globeMat.needsUpdate = true;
+
+  function updateSun() {
+    const { lat, lng } = subsolarPoint(new Date());
+    const p = world.getCoords(lat, lng, 0);
+    const len = Math.hypot(p.x, p.y, p.z) || 1;
+    DN.uSunDir.value = [p.x / len, p.y / len, p.z / len];
+  }
+  updateSun();
+  setInterval(updateSun, 60 * 1000);
+
+  // Build the night texture with the same Texture class globe.gl uses for its day map
+  function loadNightLights(tries = 0) {
+    const dayMap = world.globeMaterial().map;
+    if (!dayMap) { if (tries < 20) setTimeout(() => loadNightLights(tries + 1), 250); return; }
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const tex = new dayMap.constructor(img);
+      tex.colorSpace = dayMap.colorSpace;
+      tex.anisotropy = dayMap.anisotropy;
+      tex.needsUpdate = true;
+      DN.uNightMap.value = tex;
+      DN.uHasNight.value = 1;
+    };
+    img.onerror = () => console.warn('Night lights texture failed to load; night side will just be darkened.');
+    img.src = 'https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-night.jpg';
+  }
+
+  document.getElementById('tg-daynight').addEventListener('change', e => {
+    DN.uDayNight.value = e.target.checked ? 1 : 0;
+  });
 
   const rotateToggle = document.getElementById('tg-rotate');
   const setAutoRotate = on => { controls.autoRotate = on; rotateToggle.checked = on; };
@@ -394,12 +506,12 @@
   function refreshLayers() {
     const vis = visibleCities();
     // Keep the selected city visible even if its category is toggled off (e.g. via search)
-    if (selected && !vis.includes(selected)) vis.push(selected);
+    for (const c of CITIES) if (isFocused(c) && !vis.includes(c)) vis.push(c);
 
     world
       .pointsData(vis)
       .ringsData(vis)
-      .labelsData(vis.filter(c => c.hub || c === selected));
+      .labelsData(vis.filter(c => c.hub || isFocused(c)));
   }
 
   function refreshArcs() {
@@ -415,7 +527,9 @@
       .ringMaxRadius(world.ringMaxRadius())
       .ringPropagationSpeed(world.ringPropagationSpeed())
       .ringRepeatPeriod(world.ringRepeatPeriod())
-      .labelColor(world.labelColor());
+      .labelColor(world.labelColor())
+      .arcColor(world.arcColor())
+      .arcStroke(world.arcStroke());
   }
 
   // ---------- Selection & info panel ----------
@@ -425,6 +539,7 @@
   function selectCity(c) {
     if (!c) return;
     selected = c;
+    selectedArc = null;
     setAutoRotate(false);
     refreshLayers();
     restyle();
@@ -444,20 +559,53 @@
       </div>
       <div class="ind-title">Key industries</div>
       <div class="tags">${c.ind.map(i => `<span class="tag">${esc(i)}</span>`).join('')}</div>
-      ${routes.length ? `<div class="routes"><b>Trade links</b>${routes.map(esc).join(' · ')}</div>` : ''}
+      ${routes.length ? `<div class="routes"><b>Trade links</b>${routes.map(cityLink).join(' · ')}</div>` : ''}
       <div class="coords">${fmtCoord(c.lat, c.lng)} · figures approximate</div>`;
+    infoEl.classList.add('open');
+  }
+
+  const cityLink = name => `<button class="link" data-city="${esc(name)}">${esc(name)}</button>`;
+
+  function selectRoute(a) {
+    if (!a) return;
+    selectedArc = a;
+    selected = null;
+    setAutoRotate(false);
+    refreshLayers();
+    restyle();
+
+    // Frame the whole arc: aim at its midpoint, pull back further for longer routes
+    const d = gcDistance(a.startLat, a.startLng, a.endLat, a.endLng);
+    const mid = gcMidpoint(a.startLat, a.startLng, a.endLat, a.endLng);
+    world.pointOfView({ ...mid, altitude: Math.min(3, Math.max(1.2, 0.6 + d * 1.1)) }, 1600);
+
+    const s = cityByName(a.from), e = cityByName(a.to);
+    infoBody.innerHTML = `
+      <h2>${cityLink(a.from)} ⇄ ${cityLink(a.to)}</h2>
+      <div class="country">${esc(a.label)}</div>
+      <span class="badge route">Trade route</span>
+      <div class="stats">
+        <div class="stat"><div class="label">Great-circle distance</div><div class="value">~${fmtKm(d * 6371)}</div></div>
+        <div class="stat"><div class="label">Combined metro GDP</div><div class="value">~${fmtGdp(s.gdp + e.gdp)}</div></div>
+      </div>
+      <div class="coords">${esc(s.country)} → ${esc(e.country)} · route illustrative, figures approximate</div>`;
     infoEl.classList.add('open');
   }
 
   function clearSelection() {
     infoEl.classList.remove('open');
-    if (!selected) return;
+    if (!selected && !selectedArc) return;
     selected = null;
+    selectedArc = null;
     refreshLayers();
     restyle();
   }
 
   document.getElementById('info-close').addEventListener('click', clearSelection);
+  infoBody.addEventListener('click', e => {
+    const btn = e.target.closest('[data-city]');
+    if (btn) selectCity(cityByName(btn.dataset.city));
+  });
 
   // ---------- Toggles ----------
   const bindToggle = (id, key) => {
@@ -468,6 +616,7 @@
         clearSelection();
         return;
       }
+      if (key === 'arcs' && !state.arcs && selectedArc) clearSelection();
       if (key === 'arcs') refreshArcs(); else refreshLayers();
     });
   };
