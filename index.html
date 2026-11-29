@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>World Cities &amp; Economic Hubs — 3D Globe</title>
+<style>
+  :root {
+    --city: #4fd1ff;
+    --hub: #ffb627;
+    --panel-bg: rgba(10, 16, 30, 0.78);
+    --border: rgba(255, 255, 255, 0.12);
+    --text: #e8eef8;
+    --muted: #9aa8bd;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: #000; color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  #globe { position: absolute; inset: 0; }
+
+  .panel {
+    position: absolute; z-index: 10;
+    background: var(--panel-bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+  }
+
+  /* Controls */
+  #controls { top: 16px; left: 16px; width: 280px; padding: 14px 16px; }
+  #controls h1 { font-size: 16px; margin: 0 0 2px; letter-spacing: 0.3px; }
+  #controls .sub { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+  .search-wrap { position: relative; margin-bottom: 12px; }
+  #search {
+    width: 100%; padding: 8px 10px; font-size: 14px;
+    border-radius: 8px; border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.06); color: var(--text); outline: none;
+  }
+  #search:focus { border-color: var(--city); }
+  #suggestions {
+    position: absolute; left: 0; right: 0; top: calc(100% + 4px);
+    list-style: none; margin: 0; padding: 4px 0;
+    background: rgba(12, 18, 32, 0.97); border: 1px solid var(--border);
+    border-radius: 8px; max-height: 240px; overflow-y: auto; display: none; z-index: 20;
+  }
+  #suggestions li {
+    padding: 6px 10px; font-size: 13px; cursor: pointer;
+    display: flex; justify-content: space-between; gap: 8px;
+  }
+  #suggestions li span.c { color: var(--muted); font-size: 12px; }
+  #suggestions li.active, #suggestions li:hover { background: rgba(79, 209, 255, 0.15); }
+  #search-msg { font-size: 12px; color: #ff8a8a; min-height: 0; margin-top: 4px; }
+
+  .toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 6px 0; cursor: pointer; user-select: none; }
+  .toggle input { accent-color: var(--city); width: 15px; height: 15px; cursor: pointer; }
+  .swatch { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+  .swatch.city { background: var(--city); box-shadow: 0 0 8px var(--city); }
+  .swatch.hub { background: var(--hub); box-shadow: 0 0 8px var(--hub); }
+  .swatch.arc { border-radius: 2px; height: 3px; width: 14px; background: linear-gradient(90deg, #ffd166, #ff4fa3); }
+  .hint { font-size: 11px; color: var(--muted); margin-top: 10px; line-height: 1.45; }
+
+  /* Info panel */
+  #info {
+    top: 16px; right: 16px; width: 320px; padding: 16px 18px;
+    transform: translateX(120%); transition: transform 0.35s ease; pointer-events: none;
+  }
+  #info.open { transform: translateX(0); pointer-events: auto; }
+  #info .close {
+    position: absolute; top: 8px; right: 10px; background: none; border: none;
+    color: var(--muted); font-size: 22px; cursor: pointer; line-height: 1;
+  }
+  #info .close:hover { color: var(--text); }
+  #info h2 { margin: 0 24px 2px 0; font-size: 22px; }
+  #info .country { color: var(--muted); font-size: 14px; margin-bottom: 10px; }
+  .badge {
+    display: inline-block; font-size: 11px; font-weight: 600; letter-spacing: 0.4px;
+    padding: 3px 8px; border-radius: 999px; margin-bottom: 12px; text-transform: uppercase;
+  }
+  .badge.hub { background: rgba(255, 182, 39, 0.18); color: var(--hub); border: 1px solid rgba(255, 182, 39, 0.5); }
+  .badge.city { background: rgba(79, 209, 255, 0.15); color: var(--city); border: 1px solid rgba(79, 209, 255, 0.45); }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .stat { background: rgba(255, 255, 255, 0.05); border-radius: 8px; padding: 8px 10px; }
+  .stat .label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+  .stat .value { font-size: 17px; font-weight: 600; margin-top: 2px; }
+  .ind-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 6px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tag { font-size: 12px; padding: 3px 8px; border-radius: 6px; background: rgba(255, 255, 255, 0.08); }
+  .coords { font-size: 11px; color: var(--muted); margin-top: 12px; }
+  .routes { font-size: 12px; margin-top: 10px; color: var(--text); }
+  .routes b { color: var(--muted); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; display: block; margin-bottom: 4px; }
+
+  /* Note */
+  #note {
+    bottom: 14px; left: 50%; transform: translateX(-50%);
+    padding: 7px 14px; font-size: 12px; color: var(--muted); text-align: center; max-width: 92vw;
+  }
+
+  #loading {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: 15px; color: var(--muted); z-index: 5; pointer-events: none;
+  }
+
+  .tooltip { font-family: system-ui, sans-serif; font-size: 12px; padding: 6px 9px; background: rgba(10, 16, 30, 0.9); border: 1px solid var(--border); border-radius: 6px; color: var(--text); }
+  .tooltip b { font-size: 13px; }
+
+  @media (max-width: 700px) {
+    #controls { width: calc(100vw - 32px); }
+    #info { top: auto; bottom: 56px; left: 16px; right: 16px; width: auto; transform: translateY(140%); }
+    #info.open { transform: translateY(0); }
+  }
+</style>
+</head>
+<body>
+<div id="globe"></div>
+<div id="loading">Loading globe…</div>
+
+<div id="controls" class="panel">
+  <h1>🌍 World Cities &amp; Economic Hubs</h1>
+  <div class="sub">50 major cities · 15 economic centres · trade routes</div>
+
+  <div class="search-wrap">
+    <input id="search" type="text" placeholder="Search a city… (e.g. Tokyo)" autocomplete="off" spellcheck="false" />
+    <ul id="suggestions" role="listbox"></ul>
+    <div id="search-msg"></div>
+  </div>
+
+  <label class="toggle"><input type="checkbox" id="tg-cities" checked /><span class="swatch city"></span>Major cities</label>
+  <label class="toggle"><input type="checkbox" id="tg-hubs" checked /><span class="swatch hub"></span>Economic centres</label>
+  <label class="toggle"><input type="checkbox" id="tg-arcs" checked /><span class="swatch arc"></span>Trade routes</label>
+  <label class="toggle"><input type="checkbox" id="tg-rotate" checked />Auto-rotate</label>
+
+  <div class="hint">Drag to spin · Scroll to zoom · Click a city for details.<br />Point size reflects metro population.</div>
+</div>
+
+<div id="info" class="panel" aria-live="polite">
+  <button class="close" id="info-close" title="Close (Esc)" aria-label="Close">×</button>
+  <div id="info-body"></div>
+</div>
+
+<div id="note" class="panel">
+  ⓘ All figures (metro population, metro GDP in nominal US$, industries, routes) are approximate estimates for illustration only.
+</div>
+
+<script src="https://unpkg.com/globe.gl@2/dist/globe.gl.min.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  // ---------- Data (approximate) ----------
+  // pop: metro population in millions; gdp: metro GDP in billions of US$ (nominal, approx.)
+  const CITIES = [
+    // Economic centres
+    { name: 'New York', country: 'United States', lat: 40.7128, lng: -74.0060, pop: 19.9, gdp: 2300, hub: true, ind: ['Finance', 'Media', 'Real estate', 'Tech', 'Professional services'] },
+    { name: 'London', country: 'United Kingdom', lat: 51.5074, lng: -0.1278, pop: 14.8, gdp: 1000, hub: true, ind: ['Finance', 'Insurance', 'Legal services', 'Creative industries', 'Tourism'] },
+    { name: 'Tokyo', country: 'Japan', lat: 35.6762, lng: 139.6503, pop: 37.2, gdp: 1900, hub: true, ind: ['Electronics', 'Finance', 'Automotive', 'Retail', 'Media'] },
+    { name: 'Shanghai', country: 'China', lat: 31.2304, lng: 121.4737, pop: 29.9, gdp: 670, hub: true, ind: ['Finance', 'Shipping', 'Manufacturing', 'Automotive', 'Trade'] },
+    { name: 'Paris', country: 'France', lat: 48.8566, lng: 2.3522, pop: 13.0, gdp: 900, hub: true, ind: ['Finance', 'Luxury goods', 'Tourism', 'Aerospace', 'Fashion'] },
+    { name: 'Los Angeles', country: 'United States', lat: 34.0522, lng: -118.2437, pop: 12.8, gdp: 1300, hub: true, ind: ['Entertainment', 'Aerospace', 'Ports & logistics', 'Tech', 'Fashion'] },
+    { name: 'Hong Kong', country: 'China (SAR)', lat: 22.3193, lng: 114.1694, pop: 7.5, gdp: 380, hub: true, ind: ['Finance', 'Trade & logistics', 'Tourism', 'Professional services'] },
+    { name: 'Singapore', country: 'Singapore', lat: 1.3521, lng: 103.8198, pop: 5.9, gdp: 500, hub: true, ind: ['Finance', 'Shipping', 'Petrochemicals', 'Semiconductors', 'Biomedical'] },
+    { name: 'Beijing', country: 'China', lat: 39.9042, lng: 116.4074, pop: 21.9, gdp: 620, hub: true, ind: ['Government', 'Tech', 'Finance', 'Education & research'] },
+    { name: 'Chicago', country: 'United States', lat: 41.8781, lng: -87.6298, pop: 9.4, gdp: 850, hub: true, ind: ['Derivatives & finance', 'Manufacturing', 'Logistics', 'Food processing'] },
+    { name: 'Seoul', country: 'South Korea', lat: 37.5665, lng: 126.9780, pop: 26.0, gdp: 900, hub: true, ind: ['Electronics', 'Automotive', 'Finance', 'Entertainment'] },
+    { name: 'Frankfurt', country: 'Germany', lat: 50.1109, lng: 8.6821, pop: 5.8, gdp: 290, hub: true, ind: ['Banking', 'Stock exchange', 'Aviation & logistics', 'Chemicals'] },
+    { name: 'Dubai', country: 'United Arab Emirates', lat: 25.2048, lng: 55.2708, pop: 3.7, gdp: 140, hub: true, ind: ['Trade & re-export', 'Tourism', 'Aviation', 'Real estate', 'Finance'] },
+    { name: 'Sydney', country: 'Australia', lat: -33.8688, lng: 151.2093, pop: 5.5, gdp: 400, hub: true, ind: ['Finance', 'Professional services', 'Tourism', 'Education'] },
+    { name: 'Toronto', country: 'Canada', lat: 43.6532, lng: -79.3832, pop: 6.7, gdp: 450, hub: true, ind: ['Finance', 'Tech', 'Film & TV', 'Manufacturing'] },
+
+    // Other major cities
+    { name: 'Delhi', country: 'India', lat: 28.7041, lng: 77.1025, pop: 33.8, gdp: 370, hub: false, ind: ['Government', 'IT services', 'Retail', 'Manufacturing'] },
+    { name: 'Mumbai', country: 'India', lat: 19.0760, lng: 72.8777, pop: 21.7, gdp: 310, hub: false, ind: ['Finance', 'Film (Bollywood)', 'Textiles', 'Ports'] },
+    { name: 'São Paulo', country: 'Brazil', lat: -23.5505, lng: -46.6333, pop: 22.8, gdp: 480, hub: false, ind: ['Finance', 'Manufacturing', 'Automotive', 'Services'] },
+    { name: 'Mexico City', country: 'Mexico', lat: 19.4326, lng: -99.1332, pop: 22.5, gdp: 450, hub: false, ind: ['Finance', 'Manufacturing', 'Media', 'Tourism'] },
+    { name: 'Cairo', country: 'Egypt', lat: 30.0444, lng: 31.2357, pop: 22.6, gdp: 160, hub: false, ind: ['Government', 'Tourism', 'Textiles', 'Construction'] },
+    { name: 'Dhaka', country: 'Bangladesh', lat: 23.8103, lng: 90.4125, pop: 23.9, gdp: 150, hub: false, ind: ['Garments', 'Textiles', 'Finance', 'Trade'] },
+    { name: 'Osaka', country: 'Japan', lat: 34.6937, lng: 135.5023, pop: 19.0, gdp: 680, hub: false, ind: ['Electronics', 'Pharmaceuticals', 'Chemicals', 'Trade'] },
+    { name: 'Karachi', country: 'Pakistan', lat: 24.8607, lng: 67.0011, pop: 17.6, gdp: 80, hub: false, ind: ['Ports & shipping', 'Textiles', 'Finance', 'Manufacturing'] },
+    { name: 'Istanbul', country: 'Türkiye', lat: 41.0082, lng: 28.9784, pop: 15.8, gdp: 350, hub: false, ind: ['Trade', 'Textiles', 'Tourism', 'Finance'] },
+    { name: 'Buenos Aires', country: 'Argentina', lat: -34.6037, lng: -58.3816, pop: 15.6, gdp: 300, hub: false, ind: ['Finance', 'Agribusiness', 'Media', 'Automotive'] },
+    { name: 'Kolkata', country: 'India', lat: 22.5726, lng: 88.3639, pop: 15.6, gdp: 150, hub: false, ind: ['Trade', 'Jute', 'IT services', 'Ports'] },
+    { name: 'Lagos', country: 'Nigeria', lat: 6.5244, lng: 3.3792, pop: 16.5, gdp: 100, hub: false, ind: ['Oil & gas services', 'Finance', 'Film (Nollywood)', 'Ports'] },
+    { name: 'Manila', country: 'Philippines', lat: 14.5995, lng: 120.9842, pop: 14.9, gdp: 200, hub: false, ind: ['Business process outsourcing', 'Finance', 'Retail', 'Ports'] },
+    { name: 'Rio de Janeiro', country: 'Brazil', lat: -22.9068, lng: -43.1729, pop: 13.8, gdp: 200, hub: false, ind: ['Oil & gas', 'Tourism', 'Media', 'Mining HQs'] },
+    { name: 'Guangzhou', country: 'China', lat: 23.1291, lng: 113.2644, pop: 18.8, gdp: 430, hub: false, ind: ['Trade (Canton Fair)', 'Automotive', 'Electronics', 'Logistics'] },
+    { name: 'Shenzhen', country: 'China', lat: 22.5431, lng: 114.0579, pop: 17.6, gdp: 490, hub: false, ind: ['Electronics', 'Tech', 'Finance', 'Logistics'] },
+    { name: 'Moscow', country: 'Russia', lat: 55.7558, lng: 37.6173, pop: 17.3, gdp: 400, hub: false, ind: ['Finance', 'Energy HQs', 'Government', 'IT'] },
+    { name: 'Jakarta', country: 'Indonesia', lat: -6.2088, lng: 106.8456, pop: 33.0, gdp: 350, hub: false, ind: ['Finance', 'Manufacturing', 'Trade', 'Government'] },
+    { name: 'Lima', country: 'Peru', lat: -12.0464, lng: -77.0428, pop: 11.2, gdp: 130, hub: false, ind: ['Mining finance', 'Fishing', 'Manufacturing', 'Services'] },
+    { name: 'Bangkok', country: 'Thailand', lat: 13.7563, lng: 100.5018, pop: 11.2, gdp: 250, hub: false, ind: ['Tourism', 'Automotive', 'Finance', 'Food processing'] },
+    { name: 'Bogotá', country: 'Colombia', lat: 4.7110, lng: -74.0721, pop: 11.5, gdp: 110, hub: false, ind: ['Finance', 'Services', 'Flowers', 'Manufacturing'] },
+    { name: 'Chennai', country: 'India', lat: 13.0827, lng: 80.2707, pop: 12.0, gdp: 90, hub: false, ind: ['Automotive', 'IT services', 'Healthcare', 'Ports'] },
+    { name: 'Tehran', country: 'Iran', lat: 35.6892, lng: 51.3890, pop: 16.0, gdp: 130, hub: false, ind: ['Oil-related services', 'Automotive', 'Government', 'Manufacturing'] },
+    { name: 'Kinshasa', country: 'DR Congo', lat: -4.4419, lng: 15.2663, pop: 17.0, gdp: 25, hub: false, ind: ['Government', 'Trade', 'Services', 'Construction'] },
+    { name: 'Johannesburg', country: 'South Africa', lat: -26.2041, lng: 28.0473, pop: 10.0, gdp: 110, hub: false, ind: ['Mining finance', 'Banking', 'Services', 'Manufacturing'] },
+    { name: 'Madrid', country: 'Spain', lat: 40.4168, lng: -3.7038, pop: 6.8, gdp: 300, hub: false, ind: ['Finance', 'Tourism', 'Government', 'Telecoms'] },
+    { name: 'Riyadh', country: 'Saudi Arabia', lat: 24.7136, lng: 46.6753, pop: 7.7, gdp: 250, hub: false, ind: ['Oil & gas HQs', 'Government', 'Finance', 'Construction'] },
+    { name: 'Bangalore', country: 'India', lat: 12.9716, lng: 77.5946, pop: 14.0, gdp: 120, hub: false, ind: ['IT services', 'Startups', 'Aerospace', 'Biotech'] },
+    { name: 'Ho Chi Minh City', country: 'Vietnam', lat: 10.8231, lng: 106.6297, pop: 14.0, gdp: 80, hub: false, ind: ['Manufacturing', 'Textiles', 'Electronics', 'Trade'] },
+    { name: 'Nairobi', country: 'Kenya', lat: -1.2921, lng: 36.8219, pop: 5.3, gdp: 40, hub: false, ind: ['Finance & fintech', 'Tourism', 'Tea & flowers trade', 'NGOs/UN'] },
+    { name: 'Berlin', country: 'Germany', lat: 52.5200, lng: 13.4050, pop: 6.2, gdp: 230, hub: false, ind: ['Tech startups', 'Government', 'Tourism', 'Creative industries'] },
+    { name: 'Santiago', country: 'Chile', lat: -33.4489, lng: -70.6693, pop: 7.0, gdp: 150, hub: false, ind: ['Mining finance', 'Services', 'Retail', 'Wine trade'] },
+    { name: 'Kuala Lumpur', country: 'Malaysia', lat: 3.1390, lng: 101.6869, pop: 8.6, gdp: 120, hub: false, ind: ['Finance', 'Palm oil trade', 'Electronics', 'Tourism'] },
+    { name: 'San Francisco', country: 'United States', lat: 37.7749, lng: -122.4194, pop: 7.7, gdp: 1100, hub: false, ind: ['Tech', 'Venture capital', 'Biotech', 'Tourism'] },
+    { name: 'Milan', country: 'Italy', lat: 45.4642, lng: 9.1900, pop: 8.2, gdp: 250, hub: false, ind: ['Fashion', 'Finance', 'Design', 'Manufacturing'] }
+  ];
+
+  // Major trade routes between economic centres (illustrative)
+  const ROUTES = [
+    ['Shanghai', 'Los Angeles', 'Trans-Pacific container route'],
+    ['Hong Kong', 'Los Angeles', 'Trans-Pacific container route'],
+    ['Tokyo', 'Los Angeles', 'Trans-Pacific trade'],
+    ['Seoul', 'Los Angeles', 'Trans-Pacific trade'],
+    ['Shanghai', 'Singapore', 'Intra-Asia shipping'],
+    ['Hong Kong', 'Singapore', 'Intra-Asia shipping'],
+    ['Tokyo', 'Shanghai', 'East Asia trade'],
+    ['Seoul', 'Shanghai', 'East Asia trade'],
+    ['Singapore', 'Dubai', 'Asia–Gulf shipping (Strait of Malacca)'],
+    ['Dubai', 'Frankfurt', 'Gulf–Europe trade'],
+    ['Singapore', 'London', 'Asia–Europe via Suez'],
+    ['Shanghai', 'Frankfurt', 'Asia–Europe trade (sea & rail)'],
+    ['Beijing', 'Frankfurt', 'China–Europe rail freight'],
+    ['London', 'New York', 'Transatlantic trade & finance'],
+    ['Frankfurt', 'New York', 'Transatlantic trade'],
+    ['Paris', 'New York', 'Transatlantic trade'],
+    ['New York', 'Toronto', 'North American trade'],
+    ['Chicago', 'Toronto', 'Great Lakes / USMCA trade'],
+    ['Singapore', 'Sydney', 'Asia–Australia trade'],
+    ['Sydney', 'Tokyo', 'Australia–Japan resources trade'],
+    ['Chicago', 'Shanghai', 'US Midwest–China trade'],
+    ['Hong Kong', 'London', 'Asia–Europe finance & trade']
+  ];
+
+  const COLORS = { city: '#4fd1ff', hub: '#ffb627', selected: '#ffffff' };
+  const RGB = { city: '79,209,255', hub: '255,182,39', selected: '255,255,255' };
+
+  const byName = new Map(CITIES.map(c => [c.name.toLowerCase(), c]));
+  const cityByName = name => byName.get(name.toLowerCase());
+
+  const ARCS = ROUTES.map(([a, b, label]) => {
+    const s = cityByName(a), e = cityByName(b);
+    if (!s || !e) { console.warn('Unknown route city', a, b); return null; }
+    return {
+      startLat: s.lat, startLng: s.lng, endLat: e.lat, endLng: e.lng,
+      from: s.name, to: e.name, label,
+      animTime: 2000 + Math.random() * 2500
+    };
+  }).filter(Boolean);
+
+  // ---------- Helpers ----------
+  const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  const fmtPop = m => m >= 1 ? `${m.toFixed(1)} million` : `${Math.round(m * 1000)}k`;
+  const fmtGdp = b => b >= 1000 ? `$${(b / 1000).toFixed(1)} trillion` : `$${Math.round(b)} billion`;
+  const fmtCoord = (lat, lng) => `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lng).toFixed(2)}°${lng >= 0 ? 'E' : 'W'}`;
+  const typeOf = c => (c === selected ? 'selected' : c.hub ? 'hub' : 'city');
+
+  // Point size from metro population (sqrt keeps area roughly proportional)
+  const radiusOf = c => 0.18 + Math.sqrt(c.pop) * 0.09;
+  const altitudeOf = c => 0.01 + c.pop * 0.0012;
+
+  // ---------- State ----------
+  const state = { cities: true, hubs: true, arcs: true };
+  let selected = null;
+
+  const visibleCities = () => CITIES.filter(c => (c.hub ? state.hubs : state.cities));
+
+  // ---------- Globe ----------
+  const container = document.getElementById('globe');
+  const loadingEl = document.getElementById('loading');
+
+  if (typeof Globe !== 'function') {
+    loadingEl.textContent = 'Failed to load globe.gl from the CDN. Check your internet connection and reload.';
+    return;
+  }
+
+  const world = Globe()(container)
+    .globeImageUrl('https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-blue-marble.jpg')
+    .bumpImageUrl('https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-topology.png')
+    .backgroundImageUrl('https://cdn.jsdelivr.net/npm/three-globe/example/img/night-sky.png')
+    .showAtmosphere(true)
+    .atmosphereColor('#6fb6ff')
+    .atmosphereAltitude(0.2)
+    .width(window.innerWidth)
+    .height(window.innerHeight)
+
+    // City points
+    .pointLat('lat')
+    .pointLng('lng')
+    .pointColor(c => COLORS[typeOf(c)])
+    .pointRadius(c => radiusOf(c) * (c === selected ? 1.35 : 1))
+    .pointAltitude(altitudeOf)
+    .pointResolution(16)
+    .pointsMerge(false)
+    .pointsTransitionDuration(600)
+    .pointLabel(c => `
+      <div class="tooltip">
+        <b>${esc(c.name)}</b> · ${esc(c.country)}<br/>
+        Pop. ~${fmtPop(c.pop)} · GDP ~${fmtGdp(c.gdp)}<br/>
+        <span style="color:${COLORS[c.hub ? 'hub' : 'city']}">${c.hub ? 'Economic centre' : 'Major city'}</span>
+      </div>`)
+    .onPointClick(c => selectCity(c))
+
+    // Glow: pulsing rings around each city
+    .ringLat('lat')
+    .ringLng('lng')
+    .ringColor(c => {
+      const rgb = RGB[typeOf(c)];
+      return t => `rgba(${rgb},${Math.max(0, 1 - t)})`;
+    })
+    .ringMaxRadius(c => (c === selected ? 5 : c.hub ? 3.2 : 1.8) * (0.7 + Math.sqrt(c.pop) * 0.08))
+    .ringPropagationSpeed(c => (c === selected ? 3 : c.hub ? 1.6 : 1.1))
+    .ringRepeatPeriod(c => (c === selected ? 600 : c.hub ? 1100 : 1600))
+    .ringAltitude(0.0015)
+
+    // Labels for economic centres
+    .labelLat('lat')
+    .labelLng('lng')
+    .labelText('name')
+    .labelSize(0.55)
+    .labelDotRadius(0)
+    .labelIncludeDot(false)
+    .labelAltitude(c => altitudeOf(c) + 0.004)
+    .labelColor(c => (c === selected ? '#ffffff' : 'rgba(255, 214, 140, 0.9)'))
+    .labelResolution(2)
+    .labelLabel(c => `<div class="tooltip"><b>${esc(c.name)}</b> · ${esc(c.country)}</div>`)
+    .onLabelClick(c => selectCity(c))
+
+    // Trade route arcs
+    .arcColor(() => ['rgba(255, 209, 102, 0.95)', 'rgba(255, 79, 163, 0.95)'])
+    .arcStroke(0.45)
+    .arcDashLength(0.4)
+    .arcDashGap(0.25)
+    .arcDashInitialGap(() => Math.random())
+    .arcDashAnimateTime(a => a.animTime)
+    .arcAltitudeAutoScale(0.4)
+    .arcsTransitionDuration(800)
+    .arcLabel(a => `<div class="tooltip"><b>${esc(a.from)} ⇄ ${esc(a.to)}</b><br/>${esc(a.label)}</div>`)
+
+    // Country borders (filled once the GeoJSON loads)
+    .polygonCapColor(() => 'rgba(0,0,0,0)')
+    .polygonSideColor(() => 'rgba(0,0,0,0)')
+    .polygonStrokeColor(() => 'rgba(255,255,255,0.35)')
+    .polygonAltitude(0.003)
+    .polygonsTransitionDuration(0)
+
+    .onGlobeReady(() => { loadingEl.style.display = 'none'; });
+
+  // Fallback in case onGlobeReady never fires (e.g. texture blocked)
+  setTimeout(() => { loadingEl.style.display = 'none'; }, 8000);
+
+  // Initial camera
+  world.pointOfView({ lat: 25, lng: 10, altitude: 2.4 }, 0);
+
+  // Controls: auto-rotate, zoom limits
+  const controls = world.controls();
+  controls.autoRotate = true;
+  controls.autoRotateSpeed = 0.45;
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.1;
+  controls.minDistance = 130;
+  controls.maxDistance = 900;
+
+  const rotateToggle = document.getElementById('tg-rotate');
+  const setAutoRotate = on => { controls.autoRotate = on; rotateToggle.checked = on; };
+  // Stop rotating as soon as the user grabs the globe
+  controls.addEventListener('start', () => setAutoRotate(false));
+  rotateToggle.addEventListener('change', e => setAutoRotate(e.target.checked));
+
+  // Load country borders
+  const BORDER_URLS = [
+    'https://raw.githubusercontent.com/vasturiano/globe.gl/master/example/datasets/ne_110m_admin_0_countries.geojson',
+    'https://cdn.jsdelivr.net/gh/vasturiano/globe.gl/example/datasets/ne_110m_admin_0_countries.geojson'
+  ];
+  (async () => {
+    for (const url of BORDER_URLS) {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(res.status);
+        const geo = await res.json();
+        // Exclude Antarctica for a cleaner look
+        world.polygonsData(geo.features.filter(f => f.properties && f.properties.ISO_A2 !== 'AQ'));
+        return;
+      } catch (err) {
+        console.warn('Border load failed from', url, err);
+      }
+    }
+  })();
+
+  // ---------- Rendering layers ----------
+  function refreshLayers() {
+    const vis = visibleCities();
+    // Keep the selected city visible even if its category is toggled off (e.g. via search)
+    if (selected && !vis.includes(selected)) vis.push(selected);
+
+    world
+      .pointsData(vis)
+      .ringsData(vis)
+      .labelsData(vis.filter(c => c.hub || c === selected));
+  }
+
+  function refreshArcs() {
+    world.arcsData(state.arcs ? ARCS : []);
+  }
+
+  // Re-evaluate accessor-driven styles after selection changes
+  function restyle() {
+    world
+      .pointColor(world.pointColor())
+      .pointRadius(world.pointRadius())
+      .ringColor(world.ringColor())
+      .ringMaxRadius(world.ringMaxRadius())
+      .ringPropagationSpeed(world.ringPropagationSpeed())
+      .ringRepeatPeriod(world.ringRepeatPeriod())
+      .labelColor(world.labelColor());
+  }
+
+  // ---------- Selection & info panel ----------
+  const infoEl = document.getElementById('info');
+  const infoBody = document.getElementById('info-body');
+
+  function selectCity(c) {
+    if (!c) return;
+    selected = c;
+    setAutoRotate(false);
+    refreshLayers();
+    restyle();
+
+    world.pointOfView({ lat: c.lat, lng: c.lng, altitude: 1.1 }, 1600);
+
+    const routes = ARCS.filter(a => a.from === c.name || a.to === c.name)
+      .map(a => (a.from === c.name ? a.to : a.from));
+
+    infoBody.innerHTML = `
+      <h2>${esc(c.name)}</h2>
+      <div class="country">${esc(c.country)}</div>
+      <span class="badge ${c.hub ? 'hub' : 'city'}">${c.hub ? '★ Economic centre' : 'Major city'}</span>
+      <div class="stats">
+        <div class="stat"><div class="label">Metro population</div><div class="value">~${fmtPop(c.pop)}</div></div>
+        <div class="stat"><div class="label">Metro GDP</div><div class="value">~${fmtGdp(c.gdp)}</div></div>
+      </div>
+      <div class="ind-title">Key industries</div>
+      <div class="tags">${c.ind.map(i => `<span class="tag">${esc(i)}</span>`).join('')}</div>
+      ${routes.length ? `<div class="routes"><b>Trade links</b>${routes.map(esc).join(' · ')}</div>` : ''}
+      <div class="coords">${fmtCoord(c.lat, c.lng)} · figures approximate</div>`;
+    infoEl.classList.add('open');
+  }
+
+  function clearSelection() {
+    infoEl.classList.remove('open');
+    if (!selected) return;
+    selected = null;
+    refreshLayers();
+    restyle();
+  }
+
+  document.getElementById('info-close').addEventListener('click', clearSelection);
+
+  // ---------- Toggles ----------
+  const bindToggle = (id, key) => {
+    document.getElementById(id).addEventListener('change', e => {
+      state[key] = e.target.checked;
+      // If the selected city's category gets hidden, deselect it
+      if (selected && ((selected.hub && key === 'hubs') || (!selected.hub && key === 'cities')) && !state[key]) {
+        clearSelection();
+        return;
+      }
+      if (key === 'arcs') refreshArcs(); else refreshLayers();
+    });
+  };
+  bindToggle('tg-cities', 'cities');
+  bindToggle('tg-hubs', 'hubs');
+  bindToggle('tg-arcs', 'arcs');
+
+  // ---------- Search ----------
+  const searchEl = document.getElementById('search');
+  const sugEl = document.getElementById('suggestions');
+  const msgEl = document.getElementById('search-msg');
+  let matches = [];
+  let activeIdx = -1;
+
+  const normalize = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+
+  function findMatches(q) {
+    const nq = normalize(q);
+    if (!nq) return [];
+    const starts = [], contains = [];
+    for (const c of CITIES) {
+      const n = normalize(c.name), co = normalize(c.country);
+      if (n.startsWith(nq)) starts.push(c);
+      else if (n.includes(nq) || co.includes(nq)) contains.push(c);
+    }
+    return starts.concat(contains).slice(0, 8);
+  }
+
+  function renderSuggestions() {
+    if (!matches.length) { sugEl.style.display = 'none'; sugEl.innerHTML = ''; return; }
+    sugEl.innerHTML = matches.map((c, i) => `
+      <li data-i="${i}" role="option" class="${i === activeIdx ? 'active' : ''}">
+        <span><span class="swatch ${c.hub ? 'hub' : 'city'}" style="margin-right:6px"></span>${esc(c.name)}</span>
+        <span class="c">${esc(c.country)}</span>
+      </li>`).join('');
+    sugEl.style.display = 'block';
+  }
+
+  function chooseCity(c) {
+    searchEl.value = c.name;
+    matches = []; activeIdx = -1;
+    renderSuggestions();
+    msgEl.textContent = '';
+    searchEl.blur();
+    selectCity(c);
+  }
+
+  searchEl.addEventListener('input', () => {
+    msgEl.textContent = '';
+    matches = findMatches(searchEl.value);
+    activeIdx = matches.length ? 0 : -1;
+    renderSuggestions();
+  });
+
+  searchEl.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' && matches.length) {
+      e.preventDefault(); activeIdx = (activeIdx + 1) % matches.length; renderSuggestions();
+    } else if (e.key === 'ArrowUp' && matches.length) {
+      e.preventDefault(); activeIdx = (activeIdx - 1 + matches.length) % matches.length; renderSuggestions();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const exact = CITIES.find(c => normalize(c.name) === normalize(searchEl.value));
+      const pick = exact || matches[activeIdx] || findMatches(searchEl.value)[0];
+      if (pick) chooseCity(pick);
+      else if (searchEl.value.trim()) msgEl.textContent = 'No matching city in this dataset.';
+    } else if (e.key === 'Escape') {
+      matches = []; activeIdx = -1; renderSuggestions(); searchEl.blur();
+    }
+  });
+
+  // mousedown (not click) so it fires before the input's blur hides the list
+  sugEl.addEventListener('mousedown', e => {
+    const li = e.target.closest('li[data-i]');
+    if (!li) return;
+    e.preventDefault();
+    const c = matches[Number(li.dataset.i)];
+    if (c) chooseCity(c);
+  });
+
+  searchEl.addEventListener('blur', () => { setTimeout(() => { sugEl.style.display = 'none'; }, 100); });
+  searchEl.addEventListener('focus', () => { if (matches.length) renderSuggestions(); });
+
+  // ---------- Global keys & resize ----------
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && document.activeElement !== searchEl) clearSelection();
+    if (e.key === '/' && document.activeElement !== searchEl) { e.preventDefault(); searchEl.focus(); }
+  });
+
+  window.addEventListener('resize', () => {
+    world.width(window.innerWidth).height(window.innerHeight);
+  });
+
+  refreshLayers();
+  refreshArcs();
+})();
+</script>
+</body>
+</html>
