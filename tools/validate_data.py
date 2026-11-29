@@ -93,6 +93,10 @@ def main():
                     warn(f'{cid}: big population jump {label} ({a} -> {b}), worth a second look')
         if c['capital']:
             capitals.setdefault(c['iso2'], []).append(cid)
+        if c['hub'] and c.get('hubTier') not in (1, 2):
+            err(f'{cid}: economic centres need hubTier 1 or 2')
+        if not c['hub'] and 'hubTier' in c:
+            err(f'{cid}: hubTier set on a city that is not an economic centre')
 
     for iso2, c in countries.items():
         found = capitals.get(iso2, [])
@@ -118,11 +122,37 @@ def main():
             warn(f'route {key}: listed twice')
         route_keys.add(key)
 
+    ports = data.get('ports', [])
+    port_ids = set()
+    for p in ports:
+        pid = p.get('id', p.get('name', '?'))
+        missing = [k for k in ('id', 'name', 'iso2', 'lat', 'lng', 'teu') if k not in p]
+        if missing:
+            err(f'{pid}: missing {", ".join(missing)}')
+            continue
+        if pid in port_ids or pid in ids:
+            err(f'{pid}: duplicate id')
+        port_ids.add(pid)
+        if not (-90 <= p['lat'] <= 90 and -180 <= p['lng'] <= 180):
+            err(f'{pid}: lat/lng out of range')
+        if not p['teu'] > 0:
+            err(f'{pid}: teu must be > 0')
+        if p['iso2'] not in countries:
+            err(f'{pid}: unknown country code {p["iso2"]}')
+        if 'cityId' not in p:
+            warn(f'{pid}: no cityId, so the port has no city on the globe')
+        elif p['cityId'] not in ids:
+            err(f'{pid}: unknown cityId {p["cityId"]}')
+    linked = {p.get('cityId') for p in ports}
+    for c in cities:
+        if c.get('portCity') and c.get('id') not in linked:
+            err(f'{c.get("id")}: marked portCity but no port links to it')
+
     for w in warnings:
         print('warning:', w)
     for e in errors:
         print('error:', e)
-    print(f'{len(cities)} cities, {len(countries)} countries, {len(routes)} routes: '
+    print(f'{len(cities)} cities, {len(countries)} countries, {len(routes)} routes, {len(ports)} ports: '
           f'{len(errors)} errors, {len(warnings)} warnings')
     sys.exit(1 if errors else 0)
 
