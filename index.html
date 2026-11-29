@@ -8,6 +8,7 @@
   :root {
     --city: #4fd1ff;
     --hub: #ffb627;
+    --capital: #c792ff;
     --panel-bg: rgba(10, 16, 30, 0.78);
     --border: rgba(255, 255, 255, 0.12);
     --text: #e8eef8;
@@ -61,6 +62,7 @@
   .swatch { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
   .swatch.city { background: var(--city); box-shadow: 0 0 8px var(--city); }
   .swatch.hub { background: var(--hub); box-shadow: 0 0 8px var(--hub); }
+  .swatch.capital { background: var(--capital); box-shadow: 0 0 8px var(--capital); }
   .swatch.arc { border-radius: 2px; height: 3px; width: 14px; background: linear-gradient(90deg, #ffd166, #ff4fa3); }
   .hint { font-size: 11px; color: var(--muted); margin-top: 10px; line-height: 1.45; }
 
@@ -83,6 +85,9 @@
   }
   .badge.hub { background: rgba(255, 182, 39, 0.18); color: var(--hub); border: 1px solid rgba(255, 182, 39, 0.5); }
   .badge.city { background: rgba(79, 209, 255, 0.15); color: var(--city); border: 1px solid rgba(79, 209, 255, 0.45); }
+  .badge.capital { background: rgba(199, 146, 255, 0.15); color: var(--capital); border: 1px solid rgba(199, 146, 255, 0.45); }
+  .badge + .badge { margin-left: 6px; }
+  .city-note { font-size: 12px; color: var(--muted); margin: -4px 0 12px; line-height: 1.4; }
   .badge.route { background: rgba(255, 79, 163, 0.15); color: #ff8cc6; border: 1px solid rgba(255, 79, 163, 0.45); }
   .link {
     background: none; border: none; padding: 0; font: inherit; color: var(--city);
@@ -128,7 +133,7 @@
 
 <div id="controls" class="panel">
   <h1>🌍 World Cities &amp; Economic Hubs</h1>
-  <div class="sub">50 major cities · 15 economic centres · trade routes</div>
+  <div class="sub" id="sub-count">Major cities, capitals, economic centres and trade routes</div>
 
   <div class="search-wrap">
     <input id="search" type="text" placeholder="Search a city… (e.g. Tokyo)" autocomplete="off" spellcheck="false" />
@@ -138,11 +143,12 @@
 
   <label class="toggle"><input type="checkbox" id="tg-cities" checked /><span class="swatch city"></span>Major cities</label>
   <label class="toggle"><input type="checkbox" id="tg-hubs" checked /><span class="swatch hub"></span>Economic centres</label>
+  <label class="toggle"><input type="checkbox" id="tg-capitals" checked /><span class="swatch capital"></span>Capitals</label>
   <label class="toggle"><input type="checkbox" id="tg-arcs" checked /><span class="swatch arc"></span>Trade routes</label>
   <label class="toggle"><input type="checkbox" id="tg-daynight" checked />Day / night (live)</label>
   <label class="toggle"><input type="checkbox" id="tg-rotate" checked />Auto-rotate</label>
 
-  <div class="hint">Drag to spin · Scroll to zoom · Click a city or trade route for details · Click empty globe to deselect.<br />Point size reflects metro population.</div>
+  <div class="hint">Drag to spin · Scroll to zoom · Click a city or trade route for details · Click empty globe to deselect.<br />Point size reflects metro population. Zoom in for more labels.</div>
 </div>
 
 <div id="info" class="panel" aria-live="polite">
@@ -151,7 +157,7 @@
 </div>
 
 <div id="note" class="panel">
-  ⓘ All figures (metro population, metro GDP in nominal US$, industries, routes) are approximate estimates for illustration only.
+  ⓘ All figures (metro population, metro GDP in nominal US$, industries, routes, country totals) are approximate estimates for illustration only.
 </div>
 
 <script src="https://unpkg.com/globe.gl@2.46.2/dist/globe.gl.min.js"></script>
@@ -170,19 +176,20 @@
   const CITIES = DATA.cities;
   const ROUTES = DATA.routes || [];
 
-  const COLORS = { city: '#4fd1ff', hub: '#ffb627', selected: '#ffffff' };
-  const RGB = { city: '79,209,255', hub: '255,182,39', selected: '255,255,255' };
+  const COLORS = { city: '#4fd1ff', hub: '#ffb627', capital: '#c792ff', selected: '#ffffff' };
+  const RGB = { city: '79,209,255', hub: '255,182,39', capital: '199,146,255', selected: '255,255,255' };
+  const LABEL_COLORS = { city: 'rgba(170, 225, 255, 0.85)', hub: 'rgba(255, 214, 140, 0.9)', capital: 'rgba(222, 200, 255, 0.9)' };
 
-  const byName = new Map(CITIES.map(c => [c.name.toLowerCase(), c]));
   const byId = new Map(CITIES.map(c => [c.id, c]));
-  const cityByName = name => byName.get(name.toLowerCase());
+  // "Major city" = any metro of 3 million or more that isn't an economic centre
+  const isMajor = c => !c.hub && c.pop >= 3;
 
   const ARCS = ROUTES.map(r => {
     const s = byId.get(r.from), e = byId.get(r.to);
     if (!s || !e) { console.warn('Unknown route city', r.from, r.to); return null; }
     return {
       startLat: s.lat, startLng: s.lng, endLat: e.lat, endLng: e.lng,
-      from: s.name, to: e.name, label: r.label, mode: r.mode,
+      from: s.name, to: e.name, fromId: s.id, toId: e.id, label: r.label, mode: r.mode,
       animTime: 2000 + Math.random() * 2500
     };
   }).filter(Boolean);
@@ -194,11 +201,16 @@
   const fmtCoord = (lat, lng) => `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lng).toFixed(2)}°${lng >= 0 ? 'E' : 'W'}`;
   const fmtKm = km => `${Math.round(km / 10) * 10}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + ' km';
   // A city is "focused" if selected, or an endpoint of the selected route
-  const isFocused = c => c === selected || (selectedArc && (c.name === selectedArc.from || c.name === selectedArc.to));
-  const typeOf = c => (isFocused(c) ? 'selected' : c.hub ? 'hub' : 'city');
+  const isFocused = c => c === selected || (selectedArc && (c.id === selectedArc.fromId || c.id === selectedArc.toId));
+  const kindOf = c => (c.hub ? 'hub' : c.capital ? 'capital' : 'city');
+  const typeOf = c => (isFocused(c) ? 'selected' : kindOf(c));
+  const kindText = c => [c.hub && 'Economic centre', c.capital && 'Capital', !c.hub && !c.capital && 'Major city']
+    .filter(Boolean).join(' · ');
   // true = highlighted, false = dimmed, null = nothing selected (normal)
   const arcFocus = a => selectedArc ? a === selectedArc
-    : selected ? (a.from === selected.name || a.to === selected.name) : null;
+    : selected ? (a.fromId === selected.id || a.toId === selected.id) : null;
+  // The 3D label font has no accented glyphs, so labels use plain letters
+  const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
   // Great-circle helpers (degrees in, radians/degrees out)
   const toRad = d => d * Math.PI / 180, toDeg = r => r * 180 / Math.PI;
@@ -233,11 +245,29 @@
   const altitudeOf = c => 0.01 + c.pop * 0.0012;
 
   // ---------- State ----------
-  const state = { cities: true, hubs: true, arcs: true };
+  const state = { cities: true, hubs: true, capitals: true, arcs: true };
   let selected = null;
   let selectedArc = null;
+  let pov = { lat: 25, lng: 10, altitude: 2.4 };
+  let labelTimer = 0, lastLabelPov = null;
 
-  const visibleCities = () => CITIES.filter(c => (c.hub ? state.hubs : state.cities));
+  // A city shows if any of its categories is switched on
+  const isVisible = c => (c.hub && state.hubs) || (c.capital && state.capitals) || (isMajor(c) && state.cities);
+  const visibleCities = () => CITIES.filter(isVisible);
+
+  // Labels: economic centres always; capitals and major cities only when zoomed in,
+  // limited to the biggest ones near the centre of the view
+  const LABEL_ZOOM = 1.3, LABEL_MAX = 60;
+  function labelledCities(vis) {
+    const always = vis.filter(c => c.hub || isFocused(c));
+    if (pov.altitude >= LABEL_ZOOM) return always;
+    const reach = 25 + pov.altitude * 30; // degrees from the view centre
+    const near = vis.filter(c => !c.hub && !isFocused(c)
+      && toDeg(gcDistance(pov.lat, pov.lng, c.lat, c.lng)) < reach)
+      .sort((a, b) => b.pop - a.pop)
+      .slice(0, LABEL_MAX);
+    return always.concat(near);
+  }
 
   // ---------- Globe ----------
   const container = document.getElementById('globe');
@@ -264,38 +294,38 @@
     .pointColor(c => COLORS[typeOf(c)])
     .pointRadius(c => radiusOf(c) * (isFocused(c) ? 1.35 : 1))
     .pointAltitude(altitudeOf)
-    .pointResolution(16)
+    .pointResolution(12)
     .pointsMerge(false)
     .pointsTransitionDuration(600)
     .pointLabel(c => `
       <div class="tooltip">
         <b>${esc(c.name)}</b> · ${esc(c.country)}<br/>
         Pop. ~${fmtPop(c.pop)} · GDP ~${fmtGdp(c.gdp)}<br/>
-        <span style="color:${COLORS[c.hub ? 'hub' : 'city']}">${c.hub ? 'Economic centre' : 'Major city'}</span>
+        <span style="color:${COLORS[kindOf(c)]}">${kindText(c)}</span>
       </div>`)
     .onPointClick(c => selectCity(c))
 
-    // Glow: pulsing rings around each city
+    // Glow: pulsing rings around economic centres and the focused city
     .ringLat('lat')
     .ringLng('lng')
     .ringColor(c => {
       const rgb = RGB[typeOf(c)];
       return t => `rgba(${rgb},${Math.max(0, 1 - t)})`;
     })
-    .ringMaxRadius(c => (isFocused(c) ? 5 : c.hub ? 3.2 : 1.8) * (0.7 + Math.sqrt(c.pop) * 0.08))
-    .ringPropagationSpeed(c => (isFocused(c) ? 3 : c.hub ? 1.6 : 1.1))
-    .ringRepeatPeriod(c => (isFocused(c) ? 600 : c.hub ? 1100 : 1600))
+    .ringMaxRadius(c => (isFocused(c) ? 5 : 3.2) * (0.7 + Math.sqrt(c.pop) * 0.08))
+    .ringPropagationSpeed(c => (isFocused(c) ? 3 : 1.6))
+    .ringRepeatPeriod(c => (isFocused(c) ? 600 : 1100))
     .ringAltitude(0.0015)
 
-    // Labels for economic centres
+    // Labels (see labelledCities)
     .labelLat('lat')
     .labelLng('lng')
-    .labelText('name')
-    .labelSize(0.55)
+    .labelText(c => plain(c.name))
+    .labelSize(c => (c.hub || isFocused(c) ? 0.55 : 0.38))
     .labelDotRadius(0)
     .labelIncludeDot(false)
     .labelAltitude(c => altitudeOf(c) + 0.004)
-    .labelColor(c => (isFocused(c) ? '#ffffff' : 'rgba(255, 214, 140, 0.9)'))
+    .labelColor(c => (isFocused(c) ? '#ffffff' : LABEL_COLORS[kindOf(c)]))
     .labelResolution(2)
     .labelLabel(c => `<div class="tooltip"><b>${esc(c.name)}</b> · ${esc(c.country)}</div>`)
     .onLabelClick(c => selectCity(c))
@@ -325,6 +355,7 @@
     // Clicking empty globe surface (ocean, or land via the border polygons above) deselects
     .onGlobeClick(() => clearSelection())
 
+    .onZoom(p => { pov = p; scheduleLabels(); })
     .onGlobeReady(() => { loadingEl.style.display = 'none'; loadNightLights(); });
 
   // Fallback in case onGlobeReady never fires (e.g. texture blocked)
@@ -438,8 +469,23 @@
 
     world
       .pointsData(vis)
-      .ringsData(vis)
-      .labelsData(vis.filter(c => c.hub || isFocused(c)));
+      .ringsData(vis.filter(c => c.hub || isFocused(c)))
+      .labelsData(labelledCities(vis));
+  }
+
+  // Re-pick labels shortly after the camera stops moving
+  function scheduleLabels() {
+    clearTimeout(labelTimer);
+    labelTimer = setTimeout(() => {
+      const moved = !lastLabelPov || Math.abs(pov.altitude - lastLabelPov.altitude) > 0.05
+        || toDeg(gcDistance(pov.lat, pov.lng, lastLabelPov.lat, lastLabelPov.lng)) > 5;
+      const zoomedIn = pov.altitude < LABEL_ZOOM, wasZoomedIn = lastLabelPov && lastLabelPov.altitude < LABEL_ZOOM;
+      if (!moved || (!zoomedIn && !wasZoomedIn)) return;
+      lastLabelPov = { ...pov };
+      const vis = visibleCities();
+      for (const c of CITIES) if (isFocused(c) && !vis.includes(c)) vis.push(c);
+      world.labelsData(labelledCities(vis));
+    }, 200);
   }
 
   function refreshArcs() {
@@ -456,6 +502,7 @@
       .ringPropagationSpeed(world.ringPropagationSpeed())
       .ringRepeatPeriod(world.ringRepeatPeriod())
       .labelColor(world.labelColor())
+      .labelSize(world.labelSize())
       .arcColor(world.arcColor())
       .arcStroke(world.arcStroke());
   }
@@ -474,13 +521,19 @@
 
     world.pointOfView({ lat: c.lat, lng: c.lng, altitude: 1.1 }, 1600);
 
-    const routes = ARCS.filter(a => a.from === c.name || a.to === c.name)
-      .map(a => (a.from === c.name ? a.to : a.from));
+    const routes = ARCS.filter(a => a.fromId === c.id || a.toId === c.id)
+      .map(a => (a.fromId === c.id ? a.toId : a.fromId));
+    const badges = [
+      c.hub && '<span class="badge hub">★ Economic centre</span>',
+      c.capital && '<span class="badge capital">Capital</span>',
+      !c.hub && !c.capital && '<span class="badge city">Major city</span>'
+    ].filter(Boolean).join('');
 
     infoBody.innerHTML = `
       <h2>${esc(c.name)}</h2>
       <div class="country">${esc(c.country)}</div>
-      <span class="badge ${c.hub ? 'hub' : 'city'}">${c.hub ? '★ Economic centre' : 'Major city'}</span>
+      ${badges}
+      ${c.note ? `<div class="city-note">${esc(c.note)}</div>` : ''}
       <div class="stats">
         <div class="stat"><div class="label">Metro population</div><div class="value">~${fmtPop(c.pop)}</div></div>
         <div class="stat"><div class="label">Metro GDP</div><div class="value">~${fmtGdp(c.gdp)}</div></div>
@@ -492,7 +545,7 @@
     infoEl.classList.add('open');
   }
 
-  const cityLink = name => `<button class="link" data-city="${esc(name)}">${esc(name)}</button>`;
+  const cityLink = id => `<button class="link" data-city="${esc(id)}">${esc(byId.get(id).name)}</button>`;
 
   function selectRoute(a) {
     if (!a) return;
@@ -507,9 +560,9 @@
     const mid = gcMidpoint(a.startLat, a.startLng, a.endLat, a.endLng);
     world.pointOfView({ ...mid, altitude: Math.min(3, Math.max(1.2, 0.6 + d * 1.1)) }, 1600);
 
-    const s = cityByName(a.from), e = cityByName(a.to);
+    const s = byId.get(a.fromId), e = byId.get(a.toId);
     infoBody.innerHTML = `
-      <h2>${cityLink(a.from)} ⇄ ${cityLink(a.to)}</h2>
+      <h2>${cityLink(a.fromId)} ⇄ ${cityLink(a.toId)}</h2>
       <div class="country">${esc(a.label)}</div>
       <span class="badge route">Trade route</span>
       <div class="stats">
@@ -532,15 +585,15 @@
   document.getElementById('info-close').addEventListener('click', clearSelection);
   infoBody.addEventListener('click', e => {
     const btn = e.target.closest('[data-city]');
-    if (btn) selectCity(cityByName(btn.dataset.city));
+    if (btn) selectCity(byId.get(btn.dataset.city));
   });
 
   // ---------- Toggles ----------
   const bindToggle = (id, key) => {
     document.getElementById(id).addEventListener('change', e => {
       state[key] = e.target.checked;
-      // If the selected city's category gets hidden, deselect it
-      if (selected && ((selected.hub && key === 'hubs') || (!selected.hub && key === 'cities')) && !state[key]) {
+      // If the selected city no longer belongs to any visible category, deselect it
+      if (selected && !isVisible(selected)) {
         clearSelection();
         return;
       }
@@ -550,6 +603,7 @@
   };
   bindToggle('tg-cities', 'cities');
   bindToggle('tg-hubs', 'hubs');
+  bindToggle('tg-capitals', 'capitals');
   bindToggle('tg-arcs', 'arcs');
 
   // ---------- Search ----------
@@ -567,7 +621,7 @@
     const starts = [], contains = [];
     for (const c of CITIES) {
       const n = normalize(c.name), co = normalize(c.country);
-      if (n.startsWith(nq)) starts.push(c);
+      if (n.startsWith(nq) || c.id === nq) starts.push(c);
       else if (n.includes(nq) || co.includes(nq)) contains.push(c);
     }
     return starts.concat(contains).slice(0, 8);
@@ -577,7 +631,7 @@
     if (!matches.length) { sugEl.style.display = 'none'; sugEl.innerHTML = ''; return; }
     sugEl.innerHTML = matches.map((c, i) => `
       <li data-i="${i}" role="option" class="${i === activeIdx ? 'active' : ''}">
-        <span><span class="swatch ${c.hub ? 'hub' : 'city'}" style="margin-right:6px"></span>${esc(c.name)}</span>
+        <span><span class="swatch ${kindOf(c)}" style="margin-right:6px"></span>${esc(c.name)}</span>
         <span class="c">${esc(c.country)}</span>
       </li>`).join('');
     sugEl.style.display = 'block';
@@ -606,7 +660,8 @@
       e.preventDefault(); activeIdx = (activeIdx - 1 + matches.length) % matches.length; renderSuggestions();
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      const exact = CITIES.find(c => normalize(c.name) === normalize(searchEl.value));
+      const q = normalize(searchEl.value);
+      const exact = CITIES.find(c => normalize(c.name) === q || c.id === q);
       const pick = exact || matches[activeIdx] || findMatches(searchEl.value)[0];
       if (pick) chooseCity(pick);
       else if (searchEl.value.trim()) msgEl.textContent = 'No matching city in this dataset.';
@@ -636,6 +691,10 @@
   window.addEventListener('resize', () => {
     world.width(window.innerWidth).height(window.innerHeight);
   });
+
+  document.getElementById('sub-count').textContent =
+    `${CITIES.length} cities · ${CITIES.filter(c => c.capital).length} capitals · ` +
+    `${CITIES.filter(c => c.hub).length} economic centres · trade routes`;
 
   refreshLayers();
   refreshArcs();
