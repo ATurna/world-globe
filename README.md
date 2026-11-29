@@ -11,6 +11,7 @@ An interactive 3D globe showing every national capital, the world's largest citi
 - 53 of the world's biggest container ports, ranked by yearly throughput, each linked to its city
 - Zoom in to see labels for capitals and major cities nearby
 - Click a trade route to frame it and see its distance; the selected city's or route's links are highlighted
+- Country heatmap by GDP, GDP per capita or population (log scale), with a legend and hover details
 - Live day/night terminator with city lights on the night side
 - Click empty globe (or press Esc) to deselect
 - Shareable links: `#tokyo-jp` (or `#Tokyo`) opens a city, `#port/rotterdam-nl` a port, `#route/london-gb/new-york-us` a route

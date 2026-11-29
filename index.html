@@ -140,6 +140,21 @@
   .routes { font-size: 12px; margin-top: 10px; color: var(--text); }
   .routes b { color: var(--muted); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; display: block; margin-bottom: 4px; }
 
+  /* Heatmap controls + legend */
+  .heat-metric {
+    width: calc(100% - 23px); margin: 2px 0 8px 23px; padding: 5px 8px; font-size: 13px;
+    border-radius: 6px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.06); color: var(--text);
+  }
+  .heat-metric[hidden] { display: none; }
+  .heat-metric option { background: #0c1220; }
+  #legend { right: 16px; bottom: 56px; width: 220px; padding: 10px 12px; font-size: 11px; }
+  #legend[hidden] { display: none; }
+  #legend .title { font-size: 12px; font-weight: 600; margin-bottom: 6px; color: var(--text); }
+  #legend .bar { height: 10px; border-radius: 3px; }
+  #legend .ticks { display: flex; justify-content: space-between; margin-top: 4px; color: var(--muted); }
+  #legend .nodata { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--muted); }
+  #legend .nodata i { width: 14px; height: 10px; border-radius: 2px; background: #383838; display: inline-block; }
+
   /* Note */
   #note {
     bottom: 14px; left: 50%; transform: translateX(-50%);
@@ -158,6 +173,8 @@
     #controls { width: calc(100vw - 32px); }
     #info { top: auto; bottom: 56px; left: 16px; right: 16px; width: auto; max-height: 55vh; transform: translateY(140%); }
     #info.open { transform: translateY(0); }
+    #legend { right: auto; left: 16px; width: 200px; }
+    body.info-open #legend { display: none; }
   }
 </style>
 </head>
@@ -189,6 +206,12 @@
   <label class="toggle"><input type="checkbox" id="tg-capitals" checked /><span class="swatch capital"></span>Capitals</label>
   <label class="toggle"><input type="checkbox" id="tg-ports" checked /><span class="swatch port"></span>Ports</label>
   <label class="toggle"><input type="checkbox" id="tg-arcs" checked /><span class="swatch arc"></span>Trade routes</label>
+  <label class="toggle"><input type="checkbox" id="tg-heat" />Country heatmap</label>
+  <select id="heat-metric" class="heat-metric" aria-label="Heatmap measure" hidden>
+    <option value="gdp">GDP</option>
+    <option value="gdppc">GDP per capita</option>
+    <option value="pop">Population</option>
+  </select>
   <label class="toggle"><input type="checkbox" id="tg-daynight" checked />Day / night (live)</label>
   <label class="toggle"><input type="checkbox" id="tg-rotate" checked />Auto-rotate</label>
 
@@ -200,6 +223,8 @@
   <button class="close" id="info-close" title="Close (Esc)" aria-label="Close">×</button>
   <div id="info-body"></div>
 </div>
+
+<div id="legend" class="panel" hidden aria-live="polite"></div>
 
 <div id="note" class="panel">
   ⓘ All figures (metro population, metro GDP in nominal US$, industries, routes, port throughput, country totals) are approximate estimates for illustration only.
@@ -438,12 +463,14 @@
     .arcLabel(a => `<div class="tooltip"><b>${esc(a.from)} ⇄ ${esc(a.to)}</b><br/>${esc(a.label)}</div>`)
     .onArcClick(a => selectRoute(a))
 
-    // Country borders (filled once the GeoJSON loads)
-    .polygonCapColor(() => 'rgba(0,0,0,0)')
-    .polygonSideColor(() => 'rgba(0,0,0,0)')
-    .polygonStrokeColor(() => 'rgba(255,255,255,0.35)')
-    .polygonAltitude(0.003)
-    .polygonsTransitionDuration(0)
+    // Country borders (filled once the GeoJSON loads); also the heatmap
+    .polygonCapColor(f => heatColor(f))
+    .polygonSideColor(f => (heat.on && f === heat.hover ? 'rgba(160, 200, 255, 0.35)' : 'rgba(0,0,0,0)'))
+    .polygonStrokeColor(f => (heat.on && f === heat.hover ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.35)'))
+    .polygonAltitude(f => (heat.on && f === heat.hover ? 0.012 : 0.003))
+    .polygonsTransitionDuration(150)
+    .polygonLabel(f => heatLabel(f))
+    .onPolygonHover(f => { if (heat.on || heat.hover) { heat.hover = f || null; restylePolygons(); } })
     .onPolygonClick(() => clearSelection())
 
     // Clicking empty globe surface (ocean, or land via the border polygons above) deselects
@@ -547,13 +574,127 @@
         if (!res.ok) throw new Error(res.status);
         const geo = await res.json();
         // Exclude Antarctica for a cleaner look
-        world.polygonsData(geo.features.filter(f => f.properties && f.properties.ISO_A2 !== 'AQ'));
+        const features = geo.features.filter(f => f.properties && f.properties.ISO_A2 !== 'AQ');
+        prepareHeatmap(features);
+        world.polygonsData(features);
         return;
       } catch (err) {
         console.warn('Border load failed from', url, err);
       }
     }
   })();
+
+  // ---------- Country heatmap ----------
+  // Sequential blue ramp, dark (low) to light (high) for a dark background; log scale
+  const HEAT_RAMP = ['#0e3d7e', '#1757ac', '#2370cd', '#338ced', '#519ced', '#84b9f3', '#cce3fd'];
+  const HEAT_NODATA = 'rgba(56, 56, 56, 0.75)';
+  const HEAT_ALPHA = 0.78;
+  const METRICS = {
+    gdp: { title: 'GDP (US$, nominal)', value: c => c.gdp, fmt: v => fmtGdp(v) },
+    gdppc: { title: 'GDP per capita (US$)', value: c => (c.gdp * 1e3) / c.pop, fmt: v => fmtUsd(v) },
+    pop: { title: 'Population', value: c => c.pop, fmt: v => fmtCountryPop(v) }
+  };
+  const heat = { on: false, metric: 'gdp', hover: null, min: 1, max: 1, missing: [] };
+  const byIso3 = new Map(Object.entries(COUNTRIES).map(([iso2, c]) => [c.iso3, { ...c, iso2 }]));
+
+  function fmtCountryPop(m) {
+    if (m >= 1000) return `${(m / 1000).toFixed(2)} billion`;
+    if (m >= 10) return `${Math.round(m)} million`;
+    return fmtPop(m);
+  }
+
+  function prepareHeatmap(features) {
+    const drawn = new Set();
+    for (const f of features) {
+      const pr = f.properties;
+      const c = byIso3.get(pr.ADM0_A3) || byIso3.get(pr.ISO_A3);
+      if (c) drawn.add(c.iso3);
+      // Countries without our own figures fall back to the map's population estimate (no GDP)
+      f.country = c || (pr.POP_EST > 0 ? { name: pr.ADMIN || pr.NAME, pop: pr.POP_EST / 1e6, gdp: null } : null);
+    }
+    heat.missing = Object.values(COUNTRIES).filter(c => !drawn.has(c.iso3)).map(c => c.name).sort();
+    heat.features = features;
+    updateHeatScale();
+  }
+
+  function heatValue(f) {
+    const c = f && f.country;
+    if (!c || c.pop == null) return null;
+    if (heat.metric !== 'pop' && !(c.gdp > 0)) return null;
+    const v = METRICS[heat.metric].value(c);
+    return v > 0 && isFinite(v) ? v : null;
+  }
+
+  function updateHeatScale() {
+    const vals = (heat.features || []).map(heatValue).filter(v => v != null);
+    heat.min = vals.length ? Math.min(...vals) : 1;
+    heat.max = vals.length ? Math.max(...vals) : 1;
+  }
+
+  const hexToRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  function rampColor(t, alpha) {
+    const x = Math.min(1, Math.max(0, t)) * (HEAT_RAMP.length - 1);
+    const i = Math.min(HEAT_RAMP.length - 2, Math.floor(x)), k = x - i;
+    const a = hexToRgb(HEAT_RAMP[i]), b = hexToRgb(HEAT_RAMP[i + 1]);
+    const rgb = a.map((v, j) => Math.round(v + (b[j] - v) * k));
+    return `rgba(${rgb.join(',')},${alpha})`;
+  }
+  const heatT = v => (Math.log(v) - Math.log(heat.min)) / ((Math.log(heat.max) - Math.log(heat.min)) || 1);
+
+  function heatColor(f) {
+    if (!heat.on) return 'rgba(0,0,0,0)';
+    const v = heatValue(f);
+    return v == null ? HEAT_NODATA : rampColor(heatT(v), HEAT_ALPHA);
+  }
+
+  function heatLabel(f) {
+    if (!heat.on || !f.country) return '';
+    const v = heatValue(f);
+    return `<div class="tooltip"><b>${esc(f.country.name)}</b><br/>${esc(METRICS[heat.metric].title)}: ` +
+      `${v == null ? 'no data' : `~${METRICS[heat.metric].fmt(v)}`}</div>`;
+  }
+
+  function restylePolygons() {
+    world
+      .polygonCapColor(world.polygonCapColor())
+      .polygonSideColor(world.polygonSideColor())
+      .polygonStrokeColor(world.polygonStrokeColor())
+      .polygonAltitude(world.polygonAltitude());
+  }
+
+  const legendEl = document.getElementById('legend');
+  function renderLegend() {
+    legendEl.hidden = !heat.on;
+    if (!heat.on) return;
+    const m = METRICS[heat.metric];
+    const mid = Math.exp((Math.log(heat.min) + Math.log(heat.max)) / 2);
+    const grad = HEAT_RAMP.map((c, i) => `${c} ${Math.round((i / (HEAT_RAMP.length - 1)) * 100)}%`).join(', ');
+    const missing = heat.missing.length
+      ? `<div class="nodata" title="${esc(heat.missing.join(', '))}">${heat.missing.length} small countries aren't drawn at this map scale (hover for the list)</div>`
+      : '';
+    legendEl.innerHTML = `
+      <div class="title">${esc(m.title)} · log scale</div>
+      <div class="bar" style="background: linear-gradient(90deg, ${grad})"></div>
+      <div class="ticks"><span>${esc(m.fmt(heat.min))}</span><span>${esc(m.fmt(mid))}</span><span>${esc(m.fmt(heat.max))}</span></div>
+      <div class="nodata"><i></i>No data</div>
+      ${missing}`;
+  }
+
+  const heatToggle = document.getElementById('tg-heat');
+  const heatSelect = document.getElementById('heat-metric');
+  function setHeat(on, metric = heat.metric) {
+    heat.on = on;
+    heat.metric = metric;
+    if (!on) heat.hover = null;
+    heatToggle.checked = on;
+    heatSelect.hidden = !on;
+    heatSelect.value = metric;
+    updateHeatScale();
+    restylePolygons();
+    renderLegend();
+  }
+  heatToggle.addEventListener('change', e => setHeat(e.target.checked));
+  heatSelect.addEventListener('change', e => setHeat(true, e.target.value));
 
   // ---------- Rendering layers ----------
   function refreshLayers() {
@@ -746,6 +887,7 @@
     infoBody.insertAdjacentHTML('beforeend',
       '<div class="panel-actions"><button class="copy-link" data-copy-link>Copy link</button></div>');
     infoEl.classList.add('open');
+    document.body.classList.add('info-open');
     setHash(hash);
     // On phones the info sheet and the controls compete for space
     if (isPhone()) setControlsCollapsed(true, false);
@@ -755,6 +897,7 @@
     stopClock();
     setHash('');
     infoEl.classList.remove('open');
+    document.body.classList.remove('info-open');
     if (!selected && !selectedArc && !selectedPort) return;
     selected = null;
     selectedArc = null;
