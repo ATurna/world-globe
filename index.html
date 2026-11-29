@@ -155,106 +155,34 @@
 </div>
 
 <script src="https://unpkg.com/globe.gl@2.46.2/dist/globe.gl.min.js"></script>
+<script src="data.js"></script>
 <script>
 (() => {
   'use strict';
 
-  // ---------- Data (approximate) ----------
+  // ---------- Data (approximate; see data.js) ----------
   // pop: metro population in millions; gdp: metro GDP in billions of US$ (nominal, approx.)
-  const CITIES = [
-    // Economic centres
-    { name: 'New York', country: 'United States', lat: 40.7128, lng: -74.0060, pop: 19.9, gdp: 2300, hub: true, ind: ['Finance', 'Media', 'Real estate', 'Tech', 'Professional services'] },
-    { name: 'London', country: 'United Kingdom', lat: 51.5074, lng: -0.1278, pop: 14.8, gdp: 1000, hub: true, ind: ['Finance', 'Insurance', 'Legal services', 'Creative industries', 'Tourism'] },
-    { name: 'Tokyo', country: 'Japan', lat: 35.6762, lng: 139.6503, pop: 37.2, gdp: 1900, hub: true, ind: ['Electronics', 'Finance', 'Automotive', 'Retail', 'Media'] },
-    { name: 'Shanghai', country: 'China', lat: 31.2304, lng: 121.4737, pop: 29.9, gdp: 670, hub: true, ind: ['Finance', 'Shipping', 'Manufacturing', 'Automotive', 'Trade'] },
-    { name: 'Paris', country: 'France', lat: 48.8566, lng: 2.3522, pop: 13.0, gdp: 900, hub: true, ind: ['Finance', 'Luxury goods', 'Tourism', 'Aerospace', 'Fashion'] },
-    { name: 'Los Angeles', country: 'United States', lat: 34.0522, lng: -118.2437, pop: 12.8, gdp: 1300, hub: true, ind: ['Entertainment', 'Aerospace', 'Ports & logistics', 'Tech', 'Fashion'] },
-    { name: 'Hong Kong', country: 'China (SAR)', lat: 22.3193, lng: 114.1694, pop: 7.5, gdp: 380, hub: true, ind: ['Finance', 'Trade & logistics', 'Tourism', 'Professional services'] },
-    { name: 'Singapore', country: 'Singapore', lat: 1.3521, lng: 103.8198, pop: 5.9, gdp: 500, hub: true, ind: ['Finance', 'Shipping', 'Petrochemicals', 'Semiconductors', 'Biomedical'] },
-    { name: 'Beijing', country: 'China', lat: 39.9042, lng: 116.4074, pop: 21.9, gdp: 620, hub: true, ind: ['Government', 'Tech', 'Finance', 'Education & research'] },
-    { name: 'Chicago', country: 'United States', lat: 41.8781, lng: -87.6298, pop: 9.4, gdp: 850, hub: true, ind: ['Derivatives & finance', 'Manufacturing', 'Logistics', 'Food processing'] },
-    { name: 'Seoul', country: 'South Korea', lat: 37.5665, lng: 126.9780, pop: 26.0, gdp: 900, hub: true, ind: ['Electronics', 'Automotive', 'Finance', 'Entertainment'] },
-    { name: 'Frankfurt', country: 'Germany', lat: 50.1109, lng: 8.6821, pop: 5.8, gdp: 290, hub: true, ind: ['Banking', 'Stock exchange', 'Aviation & logistics', 'Chemicals'] },
-    { name: 'Dubai', country: 'United Arab Emirates', lat: 25.2048, lng: 55.2708, pop: 3.7, gdp: 140, hub: true, ind: ['Trade & re-export', 'Tourism', 'Aviation', 'Real estate', 'Finance'] },
-    { name: 'Sydney', country: 'Australia', lat: -33.8688, lng: 151.2093, pop: 5.5, gdp: 400, hub: true, ind: ['Finance', 'Professional services', 'Tourism', 'Education'] },
-    { name: 'Toronto', country: 'Canada', lat: 43.6532, lng: -79.3832, pop: 6.7, gdp: 450, hub: true, ind: ['Finance', 'Tech', 'Film & TV', 'Manufacturing'] },
-
-    // Other major cities
-    { name: 'Delhi', country: 'India', lat: 28.7041, lng: 77.1025, pop: 33.8, gdp: 370, hub: false, ind: ['Government', 'IT services', 'Retail', 'Manufacturing'] },
-    { name: 'Mumbai', country: 'India', lat: 19.0760, lng: 72.8777, pop: 21.7, gdp: 310, hub: false, ind: ['Finance', 'Film (Bollywood)', 'Textiles', 'Ports'] },
-    { name: 'São Paulo', country: 'Brazil', lat: -23.5505, lng: -46.6333, pop: 22.8, gdp: 480, hub: false, ind: ['Finance', 'Manufacturing', 'Automotive', 'Services'] },
-    { name: 'Mexico City', country: 'Mexico', lat: 19.4326, lng: -99.1332, pop: 22.5, gdp: 450, hub: false, ind: ['Finance', 'Manufacturing', 'Media', 'Tourism'] },
-    { name: 'Cairo', country: 'Egypt', lat: 30.0444, lng: 31.2357, pop: 22.6, gdp: 160, hub: false, ind: ['Government', 'Tourism', 'Textiles', 'Construction'] },
-    { name: 'Dhaka', country: 'Bangladesh', lat: 23.8103, lng: 90.4125, pop: 23.9, gdp: 150, hub: false, ind: ['Garments', 'Textiles', 'Finance', 'Trade'] },
-    { name: 'Osaka', country: 'Japan', lat: 34.6937, lng: 135.5023, pop: 19.0, gdp: 680, hub: false, ind: ['Electronics', 'Pharmaceuticals', 'Chemicals', 'Trade'] },
-    { name: 'Karachi', country: 'Pakistan', lat: 24.8607, lng: 67.0011, pop: 17.6, gdp: 80, hub: false, ind: ['Ports & shipping', 'Textiles', 'Finance', 'Manufacturing'] },
-    { name: 'Istanbul', country: 'Türkiye', lat: 41.0082, lng: 28.9784, pop: 15.8, gdp: 350, hub: false, ind: ['Trade', 'Textiles', 'Tourism', 'Finance'] },
-    { name: 'Buenos Aires', country: 'Argentina', lat: -34.6037, lng: -58.3816, pop: 15.6, gdp: 300, hub: false, ind: ['Finance', 'Agribusiness', 'Media', 'Automotive'] },
-    { name: 'Kolkata', country: 'India', lat: 22.5726, lng: 88.3639, pop: 15.6, gdp: 150, hub: false, ind: ['Trade', 'Jute', 'IT services', 'Ports'] },
-    { name: 'Lagos', country: 'Nigeria', lat: 6.5244, lng: 3.3792, pop: 16.5, gdp: 100, hub: false, ind: ['Oil & gas services', 'Finance', 'Film (Nollywood)', 'Ports'] },
-    { name: 'Manila', country: 'Philippines', lat: 14.5995, lng: 120.9842, pop: 14.9, gdp: 200, hub: false, ind: ['Business process outsourcing', 'Finance', 'Retail', 'Ports'] },
-    { name: 'Rio de Janeiro', country: 'Brazil', lat: -22.9068, lng: -43.1729, pop: 13.8, gdp: 200, hub: false, ind: ['Oil & gas', 'Tourism', 'Media', 'Mining HQs'] },
-    { name: 'Guangzhou', country: 'China', lat: 23.1291, lng: 113.2644, pop: 18.8, gdp: 430, hub: false, ind: ['Trade (Canton Fair)', 'Automotive', 'Electronics', 'Logistics'] },
-    { name: 'Shenzhen', country: 'China', lat: 22.5431, lng: 114.0579, pop: 17.6, gdp: 490, hub: false, ind: ['Electronics', 'Tech', 'Finance', 'Logistics'] },
-    { name: 'Moscow', country: 'Russia', lat: 55.7558, lng: 37.6173, pop: 17.3, gdp: 400, hub: false, ind: ['Finance', 'Energy HQs', 'Government', 'IT'] },
-    { name: 'Jakarta', country: 'Indonesia', lat: -6.2088, lng: 106.8456, pop: 33.0, gdp: 350, hub: false, ind: ['Finance', 'Manufacturing', 'Trade', 'Government'] },
-    { name: 'Lima', country: 'Peru', lat: -12.0464, lng: -77.0428, pop: 11.2, gdp: 130, hub: false, ind: ['Mining finance', 'Fishing', 'Manufacturing', 'Services'] },
-    { name: 'Bangkok', country: 'Thailand', lat: 13.7563, lng: 100.5018, pop: 11.2, gdp: 250, hub: false, ind: ['Tourism', 'Automotive', 'Finance', 'Food processing'] },
-    { name: 'Bogotá', country: 'Colombia', lat: 4.7110, lng: -74.0721, pop: 11.5, gdp: 110, hub: false, ind: ['Finance', 'Services', 'Flowers', 'Manufacturing'] },
-    { name: 'Chennai', country: 'India', lat: 13.0827, lng: 80.2707, pop: 12.0, gdp: 90, hub: false, ind: ['Automotive', 'IT services', 'Healthcare', 'Ports'] },
-    { name: 'Tehran', country: 'Iran', lat: 35.6892, lng: 51.3890, pop: 16.0, gdp: 130, hub: false, ind: ['Oil-related services', 'Automotive', 'Government', 'Manufacturing'] },
-    { name: 'Kinshasa', country: 'DR Congo', lat: -4.4419, lng: 15.2663, pop: 17.0, gdp: 25, hub: false, ind: ['Government', 'Trade', 'Services', 'Construction'] },
-    { name: 'Johannesburg', country: 'South Africa', lat: -26.2041, lng: 28.0473, pop: 10.0, gdp: 110, hub: false, ind: ['Mining finance', 'Banking', 'Services', 'Manufacturing'] },
-    { name: 'Madrid', country: 'Spain', lat: 40.4168, lng: -3.7038, pop: 6.8, gdp: 300, hub: false, ind: ['Finance', 'Tourism', 'Government', 'Telecoms'] },
-    { name: 'Riyadh', country: 'Saudi Arabia', lat: 24.7136, lng: 46.6753, pop: 7.7, gdp: 250, hub: false, ind: ['Oil & gas HQs', 'Government', 'Finance', 'Construction'] },
-    { name: 'Bangalore', country: 'India', lat: 12.9716, lng: 77.5946, pop: 14.0, gdp: 120, hub: false, ind: ['IT services', 'Startups', 'Aerospace', 'Biotech'] },
-    { name: 'Ho Chi Minh City', country: 'Vietnam', lat: 10.8231, lng: 106.6297, pop: 14.0, gdp: 80, hub: false, ind: ['Manufacturing', 'Textiles', 'Electronics', 'Trade'] },
-    { name: 'Nairobi', country: 'Kenya', lat: -1.2921, lng: 36.8219, pop: 5.3, gdp: 40, hub: false, ind: ['Finance & fintech', 'Tourism', 'Tea & flowers trade', 'NGOs/UN'] },
-    { name: 'Berlin', country: 'Germany', lat: 52.5200, lng: 13.4050, pop: 6.2, gdp: 230, hub: false, ind: ['Tech startups', 'Government', 'Tourism', 'Creative industries'] },
-    { name: 'Santiago', country: 'Chile', lat: -33.4489, lng: -70.6693, pop: 7.0, gdp: 150, hub: false, ind: ['Mining finance', 'Services', 'Retail', 'Wine trade'] },
-    { name: 'Kuala Lumpur', country: 'Malaysia', lat: 3.1390, lng: 101.6869, pop: 8.6, gdp: 120, hub: false, ind: ['Finance', 'Palm oil trade', 'Electronics', 'Tourism'] },
-    { name: 'San Francisco', country: 'United States', lat: 37.7749, lng: -122.4194, pop: 7.7, gdp: 1100, hub: false, ind: ['Tech', 'Venture capital', 'Biotech', 'Tourism'] },
-    { name: 'Milan', country: 'Italy', lat: 45.4642, lng: 9.1900, pop: 8.2, gdp: 250, hub: false, ind: ['Fashion', 'Finance', 'Design', 'Manufacturing'] }
-  ];
-
-  // Major trade routes between economic centres (illustrative)
-  const ROUTES = [
-    ['Shanghai', 'Los Angeles', 'Trans-Pacific container route'],
-    ['Hong Kong', 'Los Angeles', 'Trans-Pacific container route'],
-    ['Tokyo', 'Los Angeles', 'Trans-Pacific trade'],
-    ['Seoul', 'Los Angeles', 'Trans-Pacific trade'],
-    ['Shanghai', 'Singapore', 'Intra-Asia shipping'],
-    ['Hong Kong', 'Singapore', 'Intra-Asia shipping'],
-    ['Tokyo', 'Shanghai', 'East Asia trade'],
-    ['Seoul', 'Shanghai', 'East Asia trade'],
-    ['Singapore', 'Dubai', 'Asia–Gulf shipping (Strait of Malacca)'],
-    ['Dubai', 'Frankfurt', 'Gulf–Europe trade'],
-    ['Singapore', 'London', 'Asia–Europe via Suez'],
-    ['Shanghai', 'Frankfurt', 'Asia–Europe trade (sea & rail)'],
-    ['Beijing', 'Frankfurt', 'China–Europe rail freight'],
-    ['London', 'New York', 'Transatlantic trade & finance'],
-    ['Frankfurt', 'New York', 'Transatlantic trade'],
-    ['Paris', 'New York', 'Transatlantic trade'],
-    ['New York', 'Toronto', 'North American trade'],
-    ['Chicago', 'Toronto', 'Great Lakes / USMCA trade'],
-    ['Singapore', 'Sydney', 'Asia–Australia trade'],
-    ['Sydney', 'Tokyo', 'Australia–Japan resources trade'],
-    ['Chicago', 'Shanghai', 'US Midwest–China trade'],
-    ['Hong Kong', 'London', 'Asia–Europe finance & trade']
-  ];
+  const DATA = window.GLOBE_DATA;
+  if (!DATA || !Array.isArray(DATA.cities)) {
+    document.getElementById('loading').textContent = 'Failed to load data.js. Make sure it sits next to index.html.';
+    return;
+  }
+  const CITIES = DATA.cities;
+  const ROUTES = DATA.routes || [];
 
   const COLORS = { city: '#4fd1ff', hub: '#ffb627', selected: '#ffffff' };
   const RGB = { city: '79,209,255', hub: '255,182,39', selected: '255,255,255' };
 
   const byName = new Map(CITIES.map(c => [c.name.toLowerCase(), c]));
+  const byId = new Map(CITIES.map(c => [c.id, c]));
   const cityByName = name => byName.get(name.toLowerCase());
 
-  const ARCS = ROUTES.map(([a, b, label]) => {
-    const s = cityByName(a), e = cityByName(b);
-    if (!s || !e) { console.warn('Unknown route city', a, b); return null; }
+  const ARCS = ROUTES.map(r => {
+    const s = byId.get(r.from), e = byId.get(r.to);
+    if (!s || !e) { console.warn('Unknown route city', r.from, r.to); return null; }
     return {
       startLat: s.lat, startLng: s.lng, endLat: e.lat, endLng: e.lng,
-      from: s.name, to: e.name, label,
+      from: s.name, to: e.name, label: r.label, mode: r.mode,
       animTime: 2000 + Math.random() * 2500
     };
   }).filter(Boolean);
@@ -321,9 +249,9 @@
   }
 
   const world = Globe()(container)
-    .globeImageUrl('https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-blue-marble.jpg')
-    .bumpImageUrl('https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-topology.png')
-    .backgroundImageUrl('https://cdn.jsdelivr.net/npm/three-globe/example/img/night-sky.png')
+    .globeImageUrl('https://cdn.jsdelivr.net/npm/three-globe@2.45.6/example/img/earth-blue-marble.jpg')
+    .bumpImageUrl('https://cdn.jsdelivr.net/npm/three-globe@2.45.6/example/img/earth-topology.png')
+    .backgroundImageUrl('https://cdn.jsdelivr.net/npm/three-globe@2.45.6/example/img/night-sky.png')
     .showAtmosphere(true)
     .atmosphereColor('#6fb6ff')
     .atmosphereAltitude(0.2)
@@ -469,7 +397,7 @@
       DN.uHasNight.value = 1;
     };
     img.onerror = () => console.warn('Night lights texture failed to load; night side will just be darkened.');
-    img.src = 'https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-night.jpg';
+    img.src = 'https://cdn.jsdelivr.net/npm/three-globe@2.45.6/example/img/earth-night.jpg';
   }
 
   document.getElementById('tg-daynight').addEventListener('change', e => {
