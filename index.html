@@ -170,6 +170,50 @@
   #legend .nodata { display: flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--muted); }
   #legend .nodata i { width: 14px; height: 10px; border-radius: 2px; background: #383838; display: inline-block; }
 
+  /* Rankings */
+  .head-btns { display: flex; gap: 4px; flex-shrink: 0; margin: -4px -6px 0 0; }
+  .head-btns #controls-toggle { margin: 0; }
+  #rank-open {
+    height: 28px; padding: 0 8px; border-radius: 6px; font: inherit; font-size: 12px; cursor: pointer;
+    background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border); color: var(--text);
+  }
+  #rank-open:hover, #rank-open[aria-pressed="true"] { border-color: rgba(79, 209, 255, 0.5); }
+  #rank-open[aria-pressed="true"] { background: rgba(79, 209, 255, 0.18); }
+  #rankings {
+    top: 72px; left: 16px; width: 300px; padding: 12px 14px 10px;
+    max-height: calc(100vh - 140px); display: flex; flex-direction: column;
+  }
+  #rankings[hidden] { display: none; }
+  #rankings .rank-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  #rankings h2 { font-size: 15px; margin: 0; }
+  #rankings .close { background: none; border: none; color: var(--muted); font-size: 22px; cursor: pointer; line-height: 1; padding: 0 4px; }
+  #rankings .close:hover { color: var(--text); }
+  .rank-tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+  .rank-tabs button {
+    flex: 1; min-height: 30px; padding: 4px 6px; border-radius: 6px; font: inherit; font-size: 12px; cursor: pointer;
+    background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border); color: var(--muted);
+  }
+  .rank-tabs button[aria-selected="true"] { background: rgba(79, 209, 255, 0.18); border-color: var(--city); color: var(--text); }
+  .rank-opts { display: flex; gap: 6px; margin-bottom: 6px; }
+  .rank-opts select { flex: 1; margin: 0; }
+  #rank-order {
+    min-height: 30px; padding: 4px 8px; border-radius: 6px; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap;
+    background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border); color: var(--text);
+  }
+  #rank-list { list-style: none; margin: 0 -6px; padding: 0; overflow-y: auto; flex: 1; min-height: 0; }
+  .rank-row {
+    position: relative; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 4px 6px;
+    background: none; border: none; border-radius: 6px; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+  }
+  .rank-row:hover { background: rgba(255, 255, 255, 0.06); }
+  .rank-row.active { background: rgba(255, 255, 255, 0.14); }
+  .rank-row .rk { width: 26px; flex-shrink: 0; color: var(--muted); font-size: 11px; text-align: right; font-variant-numeric: tabular-nums; }
+  .rank-row .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rank-row .nm small { color: var(--muted); font-size: 11px; margin-left: 5px; }
+  .rank-row .val { flex-shrink: 0; font-variant-numeric: tabular-nums; font-size: 12px; }
+  .rank-row .bar { position: absolute; left: 40px; bottom: 2px; height: 2px; border-radius: 1px; background: rgba(79, 209, 255, 0.45); }
+  #rankings .rank-foot { font-size: 11px; color: var(--muted); margin-top: 6px; }
+
   /* Note */
   #note {
     bottom: 14px; left: 50%; transform: translateX(-50%);
@@ -190,6 +234,10 @@
     #info.open { transform: translateY(0); }
     #legend { right: auto; left: 16px; width: 200px; }
     body.info-open #legend { display: none; }
+    #rankings { top: auto; bottom: 56px; left: 16px; right: 16px; width: auto; max-height: 55vh; }
+    body.info-open #rankings, body.rank-open #legend { display: none; }
+    #controls-toggle, #rank-open { height: 32px; }
+    #controls-toggle { width: 32px; }
   }
 </style>
 </head>
@@ -200,7 +248,10 @@
 <div id="controls" class="panel">
   <div class="controls-head">
     <h1>🌍 World Cities &amp; Economic Hubs</h1>
-    <button id="controls-toggle" aria-expanded="true" aria-controls="controls-body" title="Collapse panel">▾</button>
+    <div class="head-btns">
+      <button id="rank-open" aria-pressed="false" aria-controls="rankings" title="City rankings">Rankings</button>
+      <button id="controls-toggle" aria-expanded="true" aria-controls="controls-body" title="Collapse panel">▾</button>
+    </div>
   </div>
   <div id="controls-body">
   <div class="sub" id="sub-count">Major cities, capitals, economic centres and trade routes</div>
@@ -230,13 +281,35 @@
   <label class="toggle"><input type="checkbox" id="tg-daynight" checked />Day / night (live)</label>
   <label class="toggle"><input type="checkbox" id="tg-rotate" checked />Auto-rotate</label>
 
-  <div class="hint">Drag to spin · Scroll to zoom · Click a city or trade route for details · Click an industry to highlight it · Click empty globe to deselect.<br />Point size reflects metro population. Zoom in for more labels.</div>
+  <div class="hint">Drag to spin · Scroll to zoom · Click a city or trade route for details · Click an industry to highlight it · Open Rankings to compare cities · Click empty globe to deselect.<br />Point size reflects metro population. Zoom in for more labels.</div>
   </div>
 </div>
 
 <div id="info" class="panel" aria-live="polite">
   <button class="close" id="info-close" title="Close (Esc)" aria-label="Close">×</button>
   <div id="info-body"></div>
+</div>
+
+<div id="rankings" class="panel" hidden>
+  <div class="rank-head">
+    <h2>City rankings</h2>
+    <button class="close" id="rank-close" title="Close rankings" aria-label="Close rankings">×</button>
+  </div>
+  <div class="rank-tabs" role="tablist" aria-label="Rank by">
+    <button role="tab" data-rank="pop" aria-selected="true">Population</button>
+    <button role="tab" data-rank="gdp" aria-selected="false">GDP</button>
+    <button role="tab" data-rank="gdppc" aria-selected="false">GDP per capita</button>
+  </div>
+  <div class="rank-opts">
+    <select id="rank-filter" class="heat-select" aria-label="Which cities">
+      <option value="all">All cities</option>
+      <option value="hubs">Economic centres</option>
+      <option value="capitals">Capitals</option>
+    </select>
+    <button id="rank-order" title="Reverse the order">Highest first ↓</button>
+  </div>
+  <ol id="rank-list"></ol>
+  <div class="rank-foot" id="rank-foot"></div>
 </div>
 
 <div id="legend" class="panel" hidden aria-live="polite"></div>
@@ -823,6 +896,7 @@
       .ringsData(vis.filter(c => isFocused(c) || (highlightIndustry ? matchesInd(c) : c.hub)))
       .labelsData(labelledCities(vis));
     updateIndustryChip(vis);
+    markRankSelected();
   }
 
   // Re-pick labels shortly after the camera stops moving
@@ -1135,7 +1209,9 @@
   // ---------- Global keys & resize ----------
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && document.activeElement !== searchEl) {
-      if (highlightIndustry) setIndustry(null); else clearSelection();
+      if (highlightIndustry) setIndustry(null);
+      else if (selected || selectedArc || selectedPort || infoEl.classList.contains('open')) clearSelection();
+      else if (rank.open) setRankingsOpen(false);
     }
     if (e.key === '/' && document.activeElement !== searchEl) {
       e.preventDefault();
@@ -1208,6 +1284,89 @@
     setTimeout(() => { btn.textContent = 'Copy link'; }, 1600);
   }
 
+  // ---------- Rankings ----------
+  const RANKS = {
+    pop: { label: 'metro population', value: c => c.pop, fmt: m => (m >= 1 ? `${m.toFixed(1)} M` : `${Math.round(m * 1000)}k`) },
+    gdp: { label: 'metro GDP', value: c => c.gdp, fmt: b => (b >= 1000 ? `$${(b / 1000).toFixed(2)} T` : `$${Math.round(b)} B`) },
+    gdppc: { label: 'GDP per capita', value: perCapita, fmt: fmtUsd }
+  };
+  const RANK_FILTERS = { all: () => true, hubs: c => c.hub, capitals: c => c.capital };
+  const RANK_TOP = 50;
+  const rank = { open: false, by: 'pop', filter: 'all', desc: true, lastSel: null, prevCollapsed: null };
+  const rankEl = document.getElementById('rankings');
+  const rankList = document.getElementById('rank-list');
+  const rankBtn = document.getElementById('rank-open');
+  const rankOrderBtn = document.getElementById('rank-order');
+
+  function renderRankings() {
+    const m = RANKS[rank.by];
+    // Ranked highest first; the order button just reverses which end is shown
+    const ranked = CITIES.filter(RANK_FILTERS[rank.filter])
+      .map(c => ({ c, v: m.value(c) }))
+      .filter(r => r.v > 0 && isFinite(r.v))
+      .sort((a, b) => b.v - a.v);
+    ranked.forEach((r, i) => { r.rank = i + 1; });
+    const max = ranked.length ? ranked[0].v : 1;
+    const rows = (rank.desc ? ranked : ranked.slice().reverse()).slice(0, RANK_TOP);
+    rankList.innerHTML = rows.map(({ c, v, rank: n }) => `
+      <li><button class="rank-row" data-city="${esc(c.id)}" title="${esc(`${c.name}, ${c.country}`)}">
+        <span class="rk">${n}</span>
+        <span class="nm"><span class="swatch ${kindOf(c)}" style="margin-right:6px"></span>${esc(c.name)}<small>${esc(c.country)}</small></span>
+        <span class="val">${esc(m.fmt(v))}</span>
+        <i class="bar" style="width:calc((100% - 52px) * ${(v / max).toFixed(4)})"></i>
+      </button></li>`).join('');
+    document.getElementById('rank-foot').textContent =
+      `${rank.desc ? 'Top' : 'Bottom'} ${rows.length} of ${ranked.length} by ${m.label} · figures approximate`;
+    rankEl.querySelectorAll('[data-rank]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.rank === rank.by)));
+    rankOrderBtn.textContent = rank.desc ? 'Highest first ↓' : 'Lowest first ↑';
+    rankList.scrollTop = 0;
+    rank.lastSel = null;
+    markRankSelected();
+  }
+
+  function markRankSelected() {
+    if (!rank.open) return;
+    const id = selected ? selected.id : null;
+    let activeRow = null;
+    rankList.querySelectorAll('.rank-row').forEach(b => {
+      const on = b.dataset.city === id;
+      b.classList.toggle('active', on);
+      if (on) activeRow = b;
+    });
+    // Only scroll when the selection changes, so toggling layers doesn't move the list
+    if (activeRow && id !== rank.lastSel) activeRow.scrollIntoView({ block: 'nearest' });
+    rank.lastSel = id;
+  }
+
+  // The rankings share the left column with the controls, so only one is open at a time
+  function setRankingsOpen(open) {
+    if (open === rank.open) return;
+    rank.open = open;
+    rankEl.hidden = !open;
+    rankBtn.setAttribute('aria-pressed', String(open));
+    document.body.classList.toggle('rank-open', open);
+    if (open) {
+      rank.prevCollapsed = controlsEl.classList.contains('collapsed');
+      setControlsCollapsed(true, false);
+      renderRankings();
+    } else if (rank.prevCollapsed === false) {
+      setControlsCollapsed(false, false);
+    }
+  }
+
+  rankBtn.addEventListener('click', () => setRankingsOpen(!rank.open));
+  document.getElementById('rank-close').addEventListener('click', () => setRankingsOpen(false));
+  rankEl.querySelector('.rank-tabs').addEventListener('click', e => {
+    const tab = e.target.closest('[data-rank]');
+    if (tab && tab.dataset.rank !== rank.by) { rank.by = tab.dataset.rank; renderRankings(); }
+  });
+  document.getElementById('rank-filter').addEventListener('change', e => { rank.filter = e.target.value; renderRankings(); });
+  rankOrderBtn.addEventListener('click', () => { rank.desc = !rank.desc; renderRankings(); });
+  rankList.addEventListener('click', e => {
+    const row = e.target.closest('[data-city]');
+    if (row) selectCity(byId.get(row.dataset.city));
+  });
+
   // ---------- Collapsible controls ----------
   const controlsEl = document.getElementById('controls');
   const controlsToggle = document.getElementById('controls-toggle');
@@ -1215,6 +1374,7 @@
   const isPhone = () => window.matchMedia('(max-width: 700px)').matches;
 
   function setControlsCollapsed(collapsed, remember = true) {
+    if (!collapsed && rank.open) { rank.prevCollapsed = null; setRankingsOpen(false); }
     controlsEl.classList.toggle('collapsed', collapsed);
     controlsToggle.setAttribute('aria-expanded', String(!collapsed));
     controlsToggle.title = collapsed ? 'Expand panel' : 'Collapse panel';
