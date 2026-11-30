@@ -805,6 +805,15 @@
     world.scene().traverse(o => { if (!globeMesh && o.isMesh && o.material === world.globeMaterial()) globeMesh = o; });
     if (!globeMesh) return false;
     tileEngine = globeMesh.parent.children.find(o => o !== globeMesh && o.isGroup) || null;
+    if (tileEngine) {
+      // A tile is added once its daytime image has loaded; shade it right then, so it's
+      // never drawn in daylight on the night side
+      const add = tileEngine.add;
+      tileEngine.add = function (...objs) {
+        for (const o of objs) if (o.isMesh && o.material && o.material.map && !o.material.userData.dnDone) shadeTile(o);
+        return add.apply(this, objs);
+      };
+    }
     // globe.gl hides its sphere whenever tiles are set; keep it showing underneath them
     Object.defineProperty(globeMesh, 'visible', { get: () => true, set: () => {} });
     return true;
@@ -831,6 +840,8 @@
   probeTile(0, 0, 1).then(ok => {
     if (!ok) return satUnavailable();
     sat.available = true;
+    // Night maps need the globe image's Texture class, so wait for it
+    (function waitForGlobe() { if (world.globeMaterial().map) preloadNight(); else setTimeout(waitForGlobe, 300); })();
     onSatelliteZoom();
   });
 
@@ -857,17 +868,20 @@
 
   // Night side of the tiles: each tile's material gets the globe's day/night shader, with
   // the matching Black Marble tile as its night map. Black Marble stops at level 8, so
-  // deeper tiles use the part of their level-8 ancestor that covers them.
+  // deeper tiles use the part of their level-8 ancestor that covers them. Until a tile's
+  // own night map arrives it borrows the nearest loaded ancestor's (level 2 is preloaded),
+  // so the lights never pop in late.
   const NIGHT_TILE = (x, y, l) => `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/${l}/${y}/${x}.png`;
   const NIGHT_MAX_LEVEL = 8;
   const nightTex = new Map(); // "l/x/y" -> { value: texture or null }
+  const NIGHT_PRELOAD_LEVEL = 2;
   function nightMapFor(x, y, l) {
     const key = `${l}/${x}/${y}`;
     if (nightTex.has(key)) return nightTex.get(key);
+    const dayMap = world.globeMaterial().map; // its Texture class builds the night maps
+    if (!dayMap) return { value: null }; // globe image not loaded yet; try again next time
     const slot = { value: null };
     nightTex.set(key, slot);
-    const dayMap = world.globeMaterial().map;
-    if (!dayMap) return slot;
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
@@ -879,23 +893,50 @@
     img.src = NIGHT_TILE(x, y, l);
     return slot;
   }
+  function preloadNight() {
+    const n = 2 ** NIGHT_PRELOAD_LEVEL;
+    for (let x = 0; x < n; x++) for (let y = 0; y < n; y++) nightMapFor(x, y, NIGHT_PRELOAD_LEVEL);
+  }
+  // The best loaded night map for tile x/y/l: its own if ready, else the closest loaded
+  // ancestor, with where the tile sits inside it (texture v runs bottom to top)
+  function bestNight(x, y, l) {
+    for (let a = l; a >= 0; a--) {
+      const k = l - a, n = 2 ** k, ax = x >> k, ay = y >> k;
+      const slot = nightTex.get(`${a}/${ax}/${ay}`);
+      if (slot && slot.value) {
+        return { tex: slot.value, own: k === 0, scale: [1 / n, 1 / n], offset: [(x - ax * n) / n, 1 - (y - ay * n + 1) / n] };
+      }
+    }
+    return null;
+  }
   function shadeTile(mesh) {
     const mat = mesh.material;
     const m = /tile\/(\d+)\/(\d+)\/(\d+)/.exec((mat.map.image && mat.map.image.src) || '');
     mat.userData.dnDone = true;
     if (!m) return;
     const [l, y, x] = m.slice(1).map(Number);
-    const k = Math.max(0, l - NIGHT_MAX_LEVEL), n = 2 ** k;
-    const px = x >> k, py = y >> k;
-    const slot = nightMapFor(px, py, l - k);
-    // Where this tile sits inside the night tile (texture v runs bottom to top)
-    const scale = [1 / n, 1 / n], offset = [(x - px * n) / n, 1 - (y - py * n + 1) / n];
+    // Black Marble tiles past level 8 don't exist, so work from the level-8 ancestor
+    const k = Math.max(0, l - NIGHT_MAX_LEVEL), nl = l - k, nx = x >> k, ny = y >> k, n = 2 ** k;
+    nightMapFor(nx, ny, nl);
+    let src = null;
+    const night = () => {
+      if (!src || !src.own) {
+        src = bestNight(nx, ny, nl);
+        // Narrow to this tile's part when it sits inside a level-8 tile
+        if (src && k) {
+          src.scale = src.scale.map(v => v / n);
+          src.offset = [src.offset[0] + (x - nx * n) / n * (src.scale[0] * n), src.offset[1] + (1 - (y - ny * n + 1) / n) * (src.scale[1] * n)];
+        }
+      }
+      return src;
+    };
     mat.onBeforeCompile = shader => {
       Object.assign(shader.uniforms, {
         uSunDir: DN.uSunDir, uDayNight: DN.uDayNight,
-        uNightMap: { get value() { return slot.value; } },
-        uHasNight: { get value() { return slot.value ? 1 : 0; } },
-        uNightScale: { value: scale }, uNightOffset: { value: offset },
+        uNightMap: { get value() { const s = night(); return s ? s.tex : null; } },
+        uHasNight: { get value() { return night() ? 1 : 0; } },
+        uNightScale: { get value() { const s = night(); return s ? s.scale : [1, 1]; } },
+        uNightOffset: { get value() { const s = night(); return s ? s.offset : [0, 0]; } },
         uDetail: { value: Math.min(1, Math.max(0, (l - 5) / 4)) }
       });
       shader.vertexShader = 'varying vec3 vDnNormal;\nvarying vec2 vDnUv;\n' + shader.vertexShader.replace(
@@ -923,13 +964,6 @@
     mat.customProgramCacheKey = () => 'tile-day-night';
     mat.needsUpdate = true;
   }
-  // Tiles arrive one by one as they load, so new ones are picked up a few times a second
-  setInterval(() => {
-    if (!sat.on || !tileEngine) return;
-    for (const o of tileEngine.children) {
-      if (o.isMesh && o.material && o.material.map && !o.material.userData.dnDone) shadeTile(o);
-    }
-  }, 200);
 
   let shrinkTimer = 0;
   function onSatelliteZoom() {
