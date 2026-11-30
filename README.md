@@ -11,7 +11,18 @@ An interactive 3D globe showing every national capital, the world's largest citi
 - 53 of the world's biggest container ports, ranked by yearly throughput, each linked to its city
 - Zoom in to see labels for capitals and major cities nearby
 - Click a trade route to frame it and see its distance; the selected city's or route's links are highlighted
-- Country heatmap by GDP, GDP per capita or population (log scale), with a legend and hover details
+- Country map modes, each with a legend and a hover profile per country:
+  - Population & Demographics (population, density, urbanisation, median age, life expectancy, births per woman, share aged 65+)
+  - Economic Output & Income (GDP, GDP per capita)
+  - Political System & Governance (system of government, memberships)
+  - Cost of Living (price level, US = 100)
+  - Employment & Inflation (unemployment, inflation)
+  - Quality of Life (Human Development Index, life expectancy)
+  - Geography, Climate & Natural Resources (area, main climate, natural resource income)
+  - Key Industries & Major Exports (largest export group, exports as % of GDP, top industries and exports)
+  - Infrastructure & Connectivity (internet use, electricity access, mobile subscriptions)
+  - Culture, Languages & Social Norms (most spoken language, largest religion)
+  - Safety, Security & Global Relations (homicide rate, military spending, military alliances)
 - Live day/night terminator with city lights on the night side
 - Click empty globe (or press Esc) to deselect
 - Shareable links: `#tokyo-jp` (or `#Tokyo`) opens a city, `#port/rotterdam-nl` a port, `#route/london-gb/new-york-us` a route
@@ -22,6 +33,8 @@ Open `index.html` in any modern browser, or use the live link below.
 
 ## Data
 City, country, port and trade-route data lives in `data.js` (kept next to `index.html`). The value assigned to `window.GLOBE_DATA` must stay valid JSON. Every figure is an approximate estimate for illustration.
+
+Country figures come from the World Bank World Development Indicators, the UNDP Human Development Report 2025 and the CIA World Factbook (downloaded November 2026).
 
 After editing the data, check it with:
 
