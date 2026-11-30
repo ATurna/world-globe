@@ -25,7 +25,7 @@ An interactive 3D globe showing every national capital, the world's largest citi
   - Safety, Security & Global Relations (homicide rate, military spending, military alliances)
 - Rankings panel: top 50 cities by population, GDP or GDP per capita (all cities, economic centers or capitals, highest or lowest first); click a row to fly there
 - Compare mode: pick two cities to see population, GDP, GDP per capita, live local times, time difference, distance and shared industries side by side, linked by a dashed arc
-- Shipping methods for every trade route (sea, air, rail, road), shown in route tooltips and panels, with a ship, plane, train or truck moving back and forth along the route for each one. Chips under Trade routes show or hide each method; click a vehicle to open its route. Ships take the shortest path, even over land. Vehicles start hidden if the system asks for reduced motion
+- Shipping methods for every trade route (sea, air, rail, road), shown in route tooltips and panels, with a ship, plane, train or truck moving back and forth along the route for each one. Chips under Trade routes show or hide each method; click a vehicle to open its route. Ships sail realistic sea lanes between ports (through Suez, Malacca and so on), and a selected route shows its lane as a dotted line. Vehicles start hidden if the system asks for reduced motion
 - Live day/night terminator with city lights on the night side
 - Click empty globe (or press Esc) to deselect
 - Shareable links: `#tokyo-jp` (or `#Tokyo`) opens a city, `#port/rotterdam-nl` a port, `#route/london-gb/new-york-us` a route, `#compare/tokyo-jp/london-gb` a comparison
@@ -43,6 +43,12 @@ After editing the data, check it with:
 
 ```
 python3 tools/validate_data.py
+```
+
+Ships follow sea lanes stored with each sea route (`seaPorts` and `seaPath`). After changing sea routes or ports, rebuild them with (it downloads Natural Earth coastlines):
+
+```
+python3 tools/build_sea_lanes.py
 ```
 
 ## Live demo
