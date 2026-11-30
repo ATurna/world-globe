@@ -163,6 +163,31 @@
   .cmp-bar { display: block; height: 4px; min-width: 2px; margin-top: 6px; border-radius: 2px; background: rgba(79, 209, 255, 0.4); }
   .cmp-cell.lead .cmp-bar { background: var(--city); }
 
+  /* Ships, planes and trains moving along trade routes */
+  .vehicle { position: relative; width: 18px; height: 18px; pointer-events: auto; cursor: pointer; }
+  .vehicle.focus { width: 24px; height: 24px; }
+  /* Glowing wake behind each vehicle, drawn back along the route */
+  .vehicle .trail {
+    position: absolute; left: 50%; top: 50%; width: 1px; height: 3px; margin-top: -1.5px;
+    transform-origin: 0 50%; border-radius: 2px; pointer-events: none;
+    background: linear-gradient(90deg, rgba(255, 209, 102, 0.95), rgba(255, 79, 163, 0.5) 60%, rgba(255, 79, 163, 0));
+  }
+  .vehicle.focus .trail { height: 4px; margin-top: -2px; }
+  .vehicle svg {
+    position: relative; display: block; width: 100%; height: 100%; fill: #fff;
+    filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, 0.9)) drop-shadow(0 0 4px rgba(255, 209, 102, 0.7));
+  }
+  .mode-row { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 8px 18px; }
+  .mode-chip {
+    display: inline-flex; align-items: center; gap: 3px; font-size: 11px; padding: 2px 6px 2px 5px; cursor: pointer;
+    border-radius: 999px; border: 1px solid var(--border); background: rgba(255, 255, 255, 0.06); user-select: none;
+  }
+  .mode-chip input { position: absolute; opacity: 0; pointer-events: none; }
+  .mode-chip.off { opacity: 0.45; }
+  .mode-chip:focus-within { outline: 1px solid var(--city); }
+  .mode-icon { width: 14px; height: 14px; fill: currentColor; flex-shrink: 0; vertical-align: -2px; }
+  .modes-list { display: flex; flex-direction: column; gap: 3px; }
+
   /* Heatmap controls + legend */
   .map-mode { margin: 10px 0 6px; }
   .map-mode label { display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 4px; }
@@ -296,6 +321,7 @@
   <label class="toggle"><input type="checkbox" id="tg-capitals" checked /><span class="swatch capital"></span>Capitals</label>
   <label class="toggle"><input type="checkbox" id="tg-ports" checked /><span class="swatch port"></span>Ports</label>
   <label class="toggle"><input type="checkbox" id="tg-arcs" checked /><span class="swatch arc"></span>Trade routes</label>
+  <div class="mode-row" id="mode-row" role="group" aria-label="Shipping methods shown moving along routes"></div>
   <div class="map-mode">
     <label for="map-mode">Country map mode</label>
     <select id="map-mode" class="heat-select"><option value="">Off</option></select>
@@ -382,8 +408,7 @@
     if (!s || !e) { console.warn('Unknown route city', r.from, r.to); return null; }
     return {
       startLat: s.lat, startLng: s.lng, endLat: e.lat, endLng: e.lng,
-      from: s.name, to: e.name, fromId: s.id, toId: e.id, label: r.label, mode: r.mode,
-      animTime: 2000 + Math.random() * 2500
+      from: s.name, to: e.name, fromId: s.id, toId: e.id, label: r.label, modes: r.modes || ['sea']
     };
   }).filter(Boolean);
 
@@ -576,21 +601,25 @@
     .labelLabel(c => `<div class="tooltip"><b>${esc(c.name)}</b> · ${esc(c.country)}</div>`)
     .onLabelClick(c => selectCity(c))
 
-    // Trade route arcs
-    // (plus a static white dashed arc linking the two cities in compare mode)
-    .arcColor(a => (a.isCompare ? 'rgba(255, 255, 255, 0.9)' : arcFocus(a) === false
-      ? ['rgba(255, 209, 102, 0.12)', 'rgba(255, 79, 163, 0.12)']
-      : ['rgba(255, 209, 102, 0.95)', 'rgba(255, 79, 163, 0.95)']))
-    .arcStroke(a => (a.isCompare ? 0.5 : arcFocus(a) === true ? 0.9 : 0.45))
-    .arcDashLength(a => (a.isCompare ? 0.015 : 0.4))
-    .arcDashGap(a => (a.isCompare ? 0.012 : 0.25))
-    .arcDashInitialGap(a => (a.isCompare ? 0 : Math.random()))
-    .arcDashAnimateTime(a => (a.isCompare ? 0 : a.animTime))
+    // Trade route arcs: faint, still lines; the movement comes from the vehicles and
+    // their trails (see Ships, planes and trains). The selected route is drawn bright.
+    // (plus a white dashed arc linking the two cities in compare mode)
+    .arcColor(a => {
+      if (a.isCompare) return 'rgba(255, 255, 255, 0.9)';
+      const o = { true: 0.9, false: 0.07, null: 0.28 }[arcFocus(a)];
+      return [`rgba(255, 209, 102, ${o})`, `rgba(255, 79, 163, ${o})`];
+    })
+    .arcStroke(a => (a.isCompare ? 0.5 : arcFocus(a) === true ? 0.8 : 0.4))
+    .arcDashLength(a => (a.isCompare ? 0.015 : 1))
+    .arcDashGap(a => (a.isCompare ? 0.012 : 0))
+    .arcDashInitialGap(0)
+    .arcDashAnimateTime(0)
     .arcAltitudeAutoScale(0.4)
     .arcsTransitionDuration(800)
     .arcLabel(a => (a.isCompare
       ? `<div class="tooltip"><b>${esc(a.from)} ↔ ${esc(a.to)}</b><br/>Comparing · ~${fmtKm(a.km)} apart</div>`
-      : `<div class="tooltip"><b>${esc(a.from)} ⇄ ${esc(a.to)}</b><br/>${esc(a.label)}</div>`))
+      : `<div class="tooltip"><b>${esc(a.from)} ⇄ ${esc(a.to)}</b><br/>${esc(a.label)}<br/>
+        <span class="tip-mode">${a.modes.map(m => `${modeIcon(m)} ${esc(MODES_INFO[m].name)}`).join(' · ')}</span></div>`))
     .onArcClick(a => { if (!a.isCompare) selectRoute(a); })
 
     // Country borders (filled once the GeoJSON loads); also the heatmap
@@ -959,6 +988,7 @@
   function refreshArcs() {
     // The compare arc isn't a trade route, so it shows even with routes switched off
     world.arcsData((state.arcs ? ARCS : []).concat(cmpArc ? [cmpArc] : []));
+    refreshVehicles();
   }
 
   // Re-evaluate accessor-driven styles after selection changes
@@ -975,6 +1005,163 @@
       .arcColor(world.arcColor())
       .arcStroke(world.arcStroke());
   }
+
+  // ---------- Ships, planes and trains ----------
+  // One vehicle per route, travelling back and forth. Ships and trains follow the
+  // great circle along the ground (so ships can cross land); planes fly along the
+  // drawn arc. Icons point right; side views (ships, trains) mirror instead of
+  // turning upside down.
+  // Shipping methods: name, vehicle and icon. Seconds to travel one radian of great
+  // circle set the speed (one-way trips last at least 8 s).
+  const MODES_INFO = {
+    sea: { name: 'Sea', vehicle: 'Container ship', secPerRad: 30,
+      icon: '<path d="M1.5 14h21l-3 5h-15z"/><path d="M5 10h4v3.5H5zM9.5 10h4v3.5h-4zM14 10h3v3.5h-3zM7 6.5h4V9.5H7zM11.5 6.5h3V9.5h-3z"/><path d="M18 8h2v5.5h-2z"/>' },
+    air: { name: 'Air', vehicle: 'Cargo plane', secPerRad: 10,
+      icon: '<path d="M22 12c0 .8-1 1-2 1h-6l-4 7H8l2.5-7H5l-1.5 2.5H2l1-3.5-1-3.5h1.5L5 11h5.5L8 4h2l4 7h6c1 0 2 .2 2 1z"/>' },
+    rail: { name: 'Rail', vehicle: 'Freight train', secPerRad: 40,
+      icon: '<path d="M2 7h15c3 0 5 2 5 5v3H2z"/><circle cx="6" cy="17" r="1.8"/><circle cx="12" cy="17" r="1.8"/><circle cx="18" cy="17" r="1.8"/>' },
+    road: { name: 'Road', vehicle: 'Truck', secPerRad: 60,
+      icon: '<path d="M1 6h13v9.5H1z"/><path d="M15 9h4.5l3 3.5v3H15z"/><circle cx="5" cy="17.5" r="1.8"/><circle cx="18" cy="17.5" r="1.8"/>' }
+  };
+  const MODE_ORDER = Object.keys(MODES_INFO);
+  const modeIcon = m => `<svg class="mode-icon" viewBox="0 0 24 24" aria-hidden="true">${MODES_INFO[m].icon}</svg>`;
+  const modesText = a => {
+    const n = a.modes.map(m => MODES_INFO[m].name.toLowerCase());
+    return n.length > 1 ? `${n.slice(0, -1).join(', ')} & ${n[n.length - 1]}` : n[0];
+  };
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Shipping methods shown moving along the routes (none if the system asks for reduced motion)
+  const modesOn = new Set(reduceMotion ? [] : MODE_ORDER);
+
+  // Unit vectors on a globe of radius 1 (+ altitude), in globe.gl's orientation
+  const toVec = (lat, lng, alt = 0) => {
+    const phi = toRad(90 - lat), theta = toRad(90 - lng), r = 1 + alt;
+    return [r * Math.sin(phi) * Math.cos(theta), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(theta)];
+  };
+  const fromVec = ([x, y, z]) => {
+    const r = Math.hypot(x, y, z);
+    return { lat: 90 - toDeg(Math.acos(y / r)), lng: ((90 - toDeg(Math.atan2(z, x)) + 540) % 360) - 180, alt: r - 1 };
+  };
+  // Point a fraction t along the great circle between two unit vectors
+  function slerp(p, q, angle, t) {
+    if (angle < 1e-6) return p.slice();
+    const a = Math.sin((1 - t) * angle) / Math.sin(angle), b = Math.sin(t * angle) / Math.sin(angle);
+    return [p[0] * a + q[0] * b, p[1] * a + q[1] * b, p[2] * a + q[2] * b];
+  }
+
+  // One vehicle per shipping method on each route
+  const VEHICLES = ARCS.flatMap(arc => arc.modes.filter(m => MODES_INFO[m]).map(mode => {
+    const angle = gcDistance(arc.startLat, arc.startLng, arc.endLat, arc.endLng);
+    const p0 = toVec(arc.startLat, arc.startLng), p3 = toVec(arc.endLat, arc.endLng);
+    const v = { arc, mode, angle, p0, p3, period: Math.max(8, angle * MODES_INFO[mode].secPerRad), phase: Math.random() * 2,
+      lat: arc.startLat, lng: arc.startLng, alt: 0 };
+    if (mode === 'air') {
+      // Same cubic Bézier globe.gl uses to draw the arc (arcAltitudeAutoScale 0.4)
+      const h = 1.5 * (angle / 2) * 0.4, scale = (u, k) => u.map(x => x * k);
+      v.p1 = scale(slerp(p0, p3, angle, 0.25), 1 + h);
+      v.p2 = scale(slerp(p0, p3, angle, 0.75), 1 + h);
+    }
+    const el = document.createElement('div');
+    el.className = `vehicle ${mode}`;
+    el.title = `${MODES_INFO[mode].vehicle} · ${arc.from} ⇄ ${arc.to}`;
+    el.innerHTML = `<i class="trail"></i><svg viewBox="0 0 24 24" aria-hidden="true">${MODES_INFO[mode].icon}</svg>`;
+    el.addEventListener('click', () => selectRoute(arc));
+    // Keep globe.gl from also treating the press as a click on the globe (which deselects)
+    el.addEventListener('pointerdown', e => e.stopPropagation());
+    v.el = el;
+    v.trail = el.firstChild;
+    v.svg = el.lastChild;
+    return v;
+  }));
+
+  function vehiclePos(v, t) {
+    if (v.mode !== 'air') return fromVec(slerp(v.p0, v.p3, v.angle, t).map(x => x * 1.004));
+    const s = 1 - t, [a, b, c, d] = [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t];
+    return fromVec([0, 1, 2].map(i => a * v.p0[i] + b * v.p1[i] + c * v.p2[i] + d * v.p3[i]));
+  }
+
+  // Ease in and out so vehicles slow down near each end
+  const ease = t => t * t * (3 - 2 * t);
+
+  const clamp01 = t => Math.min(1, Math.max(0, t));
+  const screenOf = p => world.getScreenCoords(p.lat, p.lng, p.alt);
+
+  function moveVehicle(v, now) {
+    const u = (now / 1000 / v.period + v.phase) % 2, dir = u < 1 ? 1 : -1, f = u < 1 ? u : 2 - u;
+    const t = ease(f);
+    Object.assign(v, vehiclePos(v, t));
+    const s1 = screenOf(v);
+
+    // Trail: back along the route by about 4° of great circle, so it shrinks with
+    // distance and perspective, and fades as the vehicle slows near each end
+    const back = screenOf(vehiclePos(v, clamp01(t - dir * Math.min(0.2, 0.07 / Math.max(v.angle, 1e-3)))));
+    const speed = Math.min(1, 6 * f * (1 - f) * 1.2);
+    if (s1 && back) {
+      const len = Math.min(90, Math.hypot(back.x - s1.x, back.y - s1.y)) * speed;
+      const bdeg = toDeg(Math.atan2(back.y - s1.y, back.x - s1.x));
+      v.trail.style.transform = `rotate(${bdeg.toFixed(1)}deg) scaleX(${len.toFixed(1)})`;
+      v.trail.style.opacity = speed.toFixed(2);
+    }
+
+    // Face the direction of travel on screen
+    const s2 = screenOf(vehiclePos(v, clamp01(t + dir * 0.01)));
+    if (!s1 || !s2 || (s1.x === s2.x && s1.y === s2.y)) return;
+    let deg = toDeg(Math.atan2(s2.y - s1.y, s2.x - s1.x));
+    if (v.mode === 'air') {
+      v.svg.style.transform = `rotate(${deg.toFixed(1)}deg)`;
+    } else {
+      const left = Math.abs(deg) > 90;
+      if (left) deg = deg > 0 ? deg - 180 : deg + 180;
+      deg = Math.max(-35, Math.min(35, deg)); // keep side views roughly upright
+      v.svg.style.transform = `rotate(${deg.toFixed(1)}deg)${left ? ' scaleX(-1)' : ''}`;
+    }
+  }
+
+  world
+    .htmlElement(v => v.el)
+    .htmlLat('lat')
+    .htmlLng('lng')
+    .htmlAltitude('alt')
+    .htmlTransitionDuration(0)
+    .htmlElementVisibilityModifier((el, isVisible) => { el.style.visibility = isVisible ? '' : 'hidden'; });
+
+  // ~30 updates a second; stops while hidden, switched off or with routes off
+  let vehicleFrame = 0, lastVehicleTick = 0;
+  const vehiclesActive = () => modesOn.size > 0 && state.arcs && !document.hidden;
+  function tickVehicles(now) {
+    vehicleFrame = requestAnimationFrame(tickVehicles);
+    if (now - lastVehicleTick < 33) return;
+    lastVehicleTick = now;
+    // Match the arcs: with a route or city selected, only its vehicles show
+    const shown = VEHICLES.filter(v => modesOn.has(v.mode) && arcFocus(v.arc) !== false);
+    for (const v of shown) {
+      moveVehicle(v, now);
+      v.el.classList.toggle('focus', arcFocus(v.arc) === true);
+    }
+    world.htmlElementsData(shown);
+  }
+  function refreshVehicles() {
+    if (vehiclesActive()) {
+      if (!vehicleFrame) vehicleFrame = requestAnimationFrame(tickVehicles);
+    } else {
+      cancelAnimationFrame(vehicleFrame);
+      vehicleFrame = 0;
+      if (!modesOn.size || !state.arcs) world.htmlElementsData([]);
+    }
+  }
+  document.addEventListener('visibilitychange', refreshVehicles);
+  // A chip per shipping method in the controls, which shows or hides its vehicles
+  const modeRow = document.getElementById('mode-row');
+  modeRow.innerHTML = MODE_ORDER.map(m => `
+    <label class="mode-chip${modesOn.has(m) ? '' : ' off'}" title="${esc(MODES_INFO[m].vehicle)}s on ${esc(MODES_INFO[m].name.toLowerCase())} routes">
+      <input type="checkbox" value="${m}"${modesOn.has(m) ? ' checked' : ''} />${modeIcon(m)}${esc(MODES_INFO[m].name)}
+    </label>`).join('');
+  modeRow.addEventListener('change', e => {
+    const m = e.target.value;
+    if (e.target.checked) modesOn.add(m); else modesOn.delete(m);
+    e.target.closest('.mode-chip').classList.toggle('off', !e.target.checked);
+    refreshVehicles();
+  });
 
   // ---------- Selection & info panel ----------
   const infoEl = document.getElementById('info');
@@ -1236,12 +1423,15 @@
     infoBody.innerHTML = `
       <h2>${cityLink(a.fromId)} ⇄ ${cityLink(a.toId)}</h2>
       <div class="country">${esc(a.label)}</div>
-      <span class="badge route">Trade route</span>
+      <span class="badge route">Trade route · by ${esc(modesText(a))}</span>
       <div class="stats">
         <div class="stat"><div class="label">Great-circle distance</div><div class="value">~${fmtKm(d * 6371)}</div></div>
         <div class="stat"><div class="label">Combined metro GDP</div><div class="value">~${fmtGdp(s.gdp + e.gdp)}</div></div>
       </div>
-      <div class="coords">${esc(s.country)} → ${esc(e.country)} · route illustrative, figures approximate</div>`;
+      <div class="routes"><b>Shipping methods</b><div class="modes-list">${a.modes.map(m =>
+        `<span>${modeIcon(m)} ${esc(MODES_INFO[m].name)} · ${esc(MODES_INFO[m].vehicle.toLowerCase())}</span>`).join('')}</div></div>
+      <div class="coords">${esc(s.country)} → ${esc(e.country)} · route illustrative${a.modes.includes('sea')
+        ? ' (ships follow the shortest path, even over land)' : ''}, figures approximate</div>`;
     openInfo(`route/${a.fromId}/${a.toId}`);
   }
 
