@@ -115,8 +115,10 @@ def main():
         for k in ('from', 'to'):
             if r.get(k) not in ids:
                 err(f'route {r.get("from")} -> {r.get("to")}: unknown city {r.get(k)}')
-        if r.get('mode') not in ('sea', 'air', 'rail'):
-            err(f'route {r.get("from")} -> {r.get("to")}: mode must be sea, air or rail')
+        modes = r.get('modes')
+        if (not isinstance(modes, list) or not modes or len(set(modes)) != len(modes)
+                or any(m not in ('sea', 'air', 'rail', 'road') for m in modes)):
+            err(f'route {r.get("from")} -> {r.get("to")}: modes must be a non-empty list of sea, air, rail or road')
         key = tuple(sorted((r.get('from'), r.get('to'))))
         if key in route_keys:
             warn(f'route {key}: listed twice')
