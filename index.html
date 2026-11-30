@@ -873,23 +873,40 @@
   // so the lights never pop in late.
   const NIGHT_TILE = (x, y, l) => `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/${l}/${y}/${x}.png`;
   const NIGHT_MAX_LEVEL = 8;
+  // Kept in order of last use; past NIGHT_KEEP the least recently used are freed
+  // (except the preloaded level-2 tiles), so long sessions don't fill up GPU memory
   const nightTex = new Map(); // "l/x/y" -> { value: texture or null }
-  const NIGHT_PRELOAD_LEVEL = 2;
+  const NIGHT_PRELOAD_LEVEL = 2, NIGHT_KEEP = 150;
+  function trimNight() {
+    const keep = NIGHT_KEEP + 4 ** NIGHT_PRELOAD_LEVEL;
+    for (const [key, slot] of nightTex) {
+      if (nightTex.size <= keep) break;
+      if (key.startsWith(`${NIGHT_PRELOAD_LEVEL}/`)) continue;
+      nightTex.delete(key);
+      slot.dropped = true;
+      if (slot.value) slot.value.dispose();
+    }
+  }
   function nightMapFor(x, y, l) {
     const key = `${l}/${x}/${y}`;
-    if (nightTex.has(key)) return nightTex.get(key);
+    const known = nightTex.get(key);
+    if (known) { nightTex.delete(key); nightTex.set(key, known); return known; } // mark as recently used
     const dayMap = world.globeMaterial().map; // its Texture class builds the night maps
     if (!dayMap) return { value: null }; // globe image not loaded yet; try again next time
     const slot = { value: null };
     nightTex.set(key, slot);
+    trimNight();
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
+      if (slot.dropped) return;
       const tex = new dayMap.constructor(img);
       tex.colorSpace = dayMap.colorSpace;
       tex.needsUpdate = true;
       slot.value = tex;
     };
+    // On failure, forget it so it's tried again later (the tile borrows an ancestor's meanwhile)
+    img.onerror = () => { if (nightTex.get(key) === slot) nightTex.delete(key); };
     img.src = NIGHT_TILE(x, y, l);
     return slot;
   }

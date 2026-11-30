@@ -4,8 +4,7 @@ Ideas and planned work for the globe. Each item says what it is, why it's worth 
 
 ## Next
 
-### Limit memory used by night lights
-Zoomed-in night views load NASA Black Marble tiles, which are kept forever. A long session over many places loaded about 270 of them (roughly 70 MB of GPU memory), which is a lot on phones. Keep the 16 preloaded level-2 tiles plus the ~150 most recently used, and free the rest.
+Nothing scheduled; pick something from Later.
 
 ## Later
 
