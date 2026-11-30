@@ -21,7 +21,7 @@
     background: #000; color: var(--text);
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
-  #globe { position: absolute; inset: 0; }
+  #globe { position: absolute; inset: 0; isolation: isolate; } /* keeps globe.gl's per-marker z-index values below the panels */
 
   .panel {
     position: absolute; z-index: 10;
