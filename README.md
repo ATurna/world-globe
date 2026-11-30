@@ -53,5 +53,8 @@ Ships follow sea lanes stored with each sea route (`seaPorts` and `seaPath`). Af
 python3 tools/build_sea_lanes.py
 ```
 
+## Roadmap
+Planned work and ideas are tracked in [ROADMAP.md](ROADMAP.md).
+
 ## Live demo
 (https://aturna.github.io/world-globe/)
