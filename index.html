@@ -270,6 +270,35 @@
     padding: 7px 14px; font-size: 12px; color: var(--muted); text-align: center; max-width: 92vw;
   }
 
+  /* Close-up view: city pins and the "You're over…" card */
+  .pin { --pin: #4fd1ff; position: relative; width: 12px; height: 12px; pointer-events: auto; cursor: pointer; }
+  .pin i { position: absolute; inset: 0; border-radius: 50%; background: var(--pin); border: 2px solid rgba(10, 16, 30, 0.85); box-shadow: 0 0 0 1px var(--pin), 0 0 8px var(--pin); }
+  .pin span {
+    position: absolute; left: 16px; top: 50%; transform: translateY(-50%); white-space: nowrap;
+    font: 600 12px/1 system-ui, sans-serif; color: #fff; padding: 4px 7px; border-radius: 6px;
+    background: rgba(10, 16, 30, 0.78); border: 1px solid rgba(255, 255, 255, 0.14); backdrop-filter: blur(4px);
+  }
+  .pin:hover span, .pin.focus span { background: rgba(10, 16, 30, 0.95); border-color: var(--pin); }
+  .pin.focus i { inset: -2px; }
+  .pin.dim { opacity: 0.35; }
+  .pin.crowded span { display: none; }
+  .pin.crowded:hover span { display: block; z-index: 1; }
+  #hud {
+    top: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
+    padding: 8px 10px 8px 14px; font-size: 13px; max-width: min(440px, calc(100vw - 32px)); z-index: 4;
+  }
+  #hud[hidden] { display: none; }
+  #hud .hud-text { min-width: 0; }
+  #hud .hud-text small { display: block; color: var(--muted); font-size: 11px; }
+  #hud .hud-text b { font-size: 15px; }
+  #hud .hud-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+  #hud .hud-arrow { width: 22px; height: 22px; flex-shrink: 0; fill: var(--city); transition: transform 0.3s; }
+  #hud button {
+    flex-shrink: 0; min-height: 32px; padding: 0 12px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 12px;
+    color: var(--text); background: rgba(79, 209, 255, 0.15); border: 1px solid rgba(79, 209, 255, 0.45);
+  }
+  #hud button:hover { background: rgba(79, 209, 255, 0.28); }
+
   #attrib {
     position: absolute; right: 6px; bottom: 2px; z-index: 3; font-size: 10px; color: rgba(230, 236, 248, 0.85);
     text-shadow: 0 0 3px #000, 0 0 3px #000; pointer-events: none; text-align: right; max-width: 70vw;
@@ -297,6 +326,9 @@
     #controls-toggle { width: 32px; }
     #attrib { left: 8px; right: 8px; max-width: none; text-align: center; }
     body.sat-on #note { bottom: 34px; }
+    #hud { top: 96px; left: 16px; right: 16px; transform: none; max-width: none; }
+    #hud .hud-text { flex: 1; }
+    body.info-open #hud { display: none; }
   }
 </style>
 </head>
@@ -374,6 +406,8 @@
 </div>
 
 <div id="legend" class="panel" hidden aria-live="polite"></div>
+
+<div id="hud" class="panel" hidden aria-live="polite"></div>
 
 <div id="attrib" hidden>Imagery: Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community · Powered by Esri</div>
 
@@ -518,6 +552,8 @@
   // Shrinks points, rings, labels and arcs when zoomed in close (see Satellite imagery)
   let zoomScale = 1;
   let satReady = false;
+  // Close-up view: HTML name pins and the "You're over…" card replace 3D labels (see Close-up view)
+  let closeUp = false, closeReady = false, htmlPins = [];
   let clockTimer = 0;
   // Compare mode: a is picked first, b second. While picking, a is also the selected city.
   const cmp = { a: null, b: null, picking: false };
@@ -540,6 +576,7 @@
   // limited to the biggest ones near the centre of the view
   const LABEL_ZOOM = 1.3, LABEL_MAX = 60;
   function labelledCities(vis) {
+    if (closeUp) return [];
     const always = vis.filter(c => isGlobalHub(c) || isFocused(c));
     if (pov.altitude >= LABEL_ZOOM) return always;
     const reach = 25 + pov.altitude * 30; // degrees from the view centre
@@ -668,7 +705,7 @@
     // Clicking empty globe surface (ocean, or land via the border polygons above) deselects
     .onGlobeClick(() => clearSelection())
 
-    .onZoom(p => { pov = p; scheduleLabels(); if (satReady) onSatelliteZoom(); })
+    .onZoom(p => { pov = p; scheduleLabels(); if (satReady) onSatelliteZoom(); if (closeReady) scheduleCloseUp(); })
     .onGlobeReady(() => { loadingEl.style.display = 'none'; loadNightLights(); });
 
   // Fallback in case onGlobeReady never fires (e.g. texture blocked)
@@ -1082,10 +1119,12 @@
     // Keep the selected city visible even if its category is toggled off (e.g. via search)
     for (const c of CITIES) if (isFocused(c) && !vis.includes(c)) vis.push(c);
 
+    const pts = closeUp ? [] : vis; // in close-up, pins stand in for city points
     world
-      .pointsData(state.ports ? vis.concat(PORTS) : vis)
-      .ringsData(vis.filter(c => isFocused(c) || (highlightIndustry ? matchesInd(c) : c.hub)))
+      .pointsData(state.ports ? pts.concat(PORTS) : pts)
+      .ringsData(pts.filter(c => isFocused(c) || (highlightIndustry ? matchesInd(c) : c.hub)))
       .labelsData(labelledCities(vis));
+    if (closeReady) scheduleCloseUp(true);
     updateIndustryChip(vis);
     markRankSelected();
   }
@@ -1288,7 +1327,7 @@
       moveVehicle(v, now);
       v.el.classList.toggle('focus', arcFocus(v.arc) === true);
     }
-    world.htmlElementsData(shown);
+    world.htmlElementsData(shown.concat(htmlPins));
   }
   function refreshVehicles() {
     if (vehiclesActive()) {
@@ -1296,7 +1335,7 @@
     } else {
       cancelAnimationFrame(vehicleFrame);
       vehicleFrame = 0;
-      if (!modesOn.size || !state.arcs) world.htmlElementsData([]);
+      if (!modesOn.size || !state.arcs) world.htmlElementsData(htmlPins);
     }
   }
   document.addEventListener('visibilitychange', refreshVehicles);
@@ -1313,6 +1352,119 @@
     refreshVehicles();
     refreshLanes();
   });
+
+  // ---------- Close-up view ----------
+  // Zoomed in close, 3D labels get too small to read, so cities in view get HTML pins
+  // (a dot and a name tag, clickable) and a card says which city you're over, or points
+  // the way to the nearest one.
+  const CLOSE_ON = 0.35, CLOSE_OFF = 0.4, PIN_MAX = 30;
+  const hudEl = document.getElementById('hud');
+  const pinOf = new Map();
+  function makePin(c) {
+    const el = document.createElement('div');
+    el.className = 'pin';
+    el.innerHTML = `<i></i><span>${esc(c.name)}</span>`;
+    el.title = `${c.name} · ${c.country}`;
+    el.addEventListener('click', e => { e.stopPropagation(); selectCity(c); });
+    const pin = { lat: c.lat, lng: c.lng, alt: 0, el, city: c };
+    pinOf.set(c, pin);
+    return pin;
+  }
+  // Initial compass bearing from one point to another, in degrees clockwise from north
+  function bearing(lat1, lng1, lat2, lng2) {
+    const [p1, p2, dl] = [toRad(lat1), toRad(lat2), toRad(lng2 - lng1)];
+    return toDeg(Math.atan2(Math.sin(dl) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl)));
+  }
+  let hudCity = null, hudKey = '', pinKey = '', closeFrame = 0;
+  function scheduleCloseUp(force) {
+    if (force) { pinKey = null; hudKey = ''; }
+    if (!closeFrame) closeFrame = requestAnimationFrame(updateCloseUp);
+  }
+  function updateCloseUp() {
+    closeFrame = 0;
+    const was = closeUp;
+    closeUp = pov.altitude < (closeUp ? CLOSE_OFF : CLOSE_ON);
+    if (closeUp !== was) {
+      document.body.classList.toggle('close-up', closeUp);
+      refreshLayers(); // swaps 3D points and labels for pins (and calls back here)
+      return;
+    }
+
+    // Pins: the biggest visible cities near the centre of the view
+    let pinned = [];
+    if (closeUp) {
+      const reach = 40 * pov.altitude + 0.3; // degrees from the view centre
+      const vis = visibleCities();
+      for (const c of CITIES) if (isFocused(c) && !vis.includes(c)) vis.push(c);
+      pinned = vis.filter(c => toDeg(gcDistance(pov.lat, pov.lng, c.lat, c.lng)) < reach)
+        .sort((a, b) => isFocused(b) - isFocused(a) || b.hub - a.hub || b.pop - a.pop)
+        .slice(0, PIN_MAX);
+    }
+    const key = pinned.map(c => c.id).join() + (selected ? selected.id : '') + (highlightIndustry || '');
+    if (key !== pinKey) {
+      pinKey = key;
+      htmlPins = pinned.map(c => pinOf.get(c) || makePin(c));
+      for (const p of htmlPins) {
+        const c = p.city;
+        p.el.style.setProperty('--pin', COLORS[typeOf(c)]);
+        p.el.classList.toggle('dim', !isFocused(c) && !matchesInd(c));
+        p.el.classList.toggle('focus', isFocused(c));
+      }
+      if (!vehiclesActive()) world.htmlElementsData(htmlPins);
+    }
+    declutterPins();
+    updateHud();
+  }
+
+  // Hide name tags that would overlap a more important one (pins are already sorted
+  // by importance); their dots stay, and hovering one still shows its name
+  function declutterPins() {
+    const placed = [];
+    for (const p of htmlPins) {
+      const s = world.getScreenCoords(p.lat, p.lng, 0);
+      const w = p.el.lastChild.offsetWidth || p.city.name.length * 7 + 16;
+      const box = s && { x1: s.x - 8, x2: s.x + 18 + w, y1: s.y - 12, y2: s.y + 12 };
+      const clash = box && placed.some(b => box.x1 < b.x2 && box.x2 > b.x1 && box.y1 < b.y2 && box.y2 > b.y1);
+      p.el.classList.toggle('crowded', !!clash);
+      if (box && !clash) placed.push(box);
+    }
+  }
+
+  function updateHud() {
+    if (!closeUp) { hudEl.hidden = true; hudCity = null; hudKey = ''; return; }
+    let best = null, bestKm = Infinity;
+    for (const c of CITIES) {
+      const km = gcDistance(pov.lat, pov.lng, c.lat, c.lng) * 6371;
+      if (km < bestKm) { best = c; bestKm = km; }
+    }
+    hudCity = best;
+    const over = bestKm <= 15 + Math.sqrt(best.pop) * 6; // roughly the metro area
+    const fmt = timeFormat(best.tz);
+    const time = fmt ? `${fmt.format(new Date())} local` : '';
+    const dist = bestKm < 1 ? 'right over the centre' : `${bestKm < 10 ? bestKm.toFixed(1) : Math.round(bestKm).toLocaleString('en-US')} km ${over ? 'from the centre' : 'away'}`;
+    const arrow = over ? 0 : Math.round(bearing(pov.lat, pov.lng, best.lat, best.lng));
+    const key = [best.id, over, dist, time, arrow].join('|');
+    if (key === hudKey) return;
+    hudKey = key;
+    hudEl.hidden = false;
+    hudEl.innerHTML = over ? `
+      <span class="hud-dot" style="background:${COLORS[kindOf(best)]}"></span>
+      <div class="hud-text"><small>You're over</small><b>${esc(best.name)}</b> · ${esc(best.country)}
+        <small>${esc([time, dist].filter(Boolean).join(' · '))}</small></div>
+      <button data-hud="info">Details</button>` : `
+      <svg class="hud-arrow" viewBox="0 0 24 24" style="transform:rotate(${arrow}deg)" aria-hidden="true"><path d="M12 2l7 18-7-4-7 4z"/></svg>
+      <div class="hud-text"><small>Nearest city</small><b>${esc(best.name)}</b> · ${esc(best.country)}
+        <small>${esc(dist)}</small></div>
+      <button data-hud="go">Go</button>`;
+  }
+  hudEl.addEventListener('click', e => {
+    const act = e.target.closest('[data-hud]');
+    if (!act || !hudCity) return;
+    if (act.dataset.hud === 'info') selectCity(hudCity);
+    else world.pointOfView({ lat: hudCity.lat, lng: hudCity.lng, altitude: Math.max(pov.altitude, 0.05) }, 1800);
+  });
+  setInterval(() => { if (closeUp) updateHud(); }, 30 * 1000); // keep the local time current
+  closeReady = true;
 
   // ---------- Selection & info panel ----------
   const infoEl = document.getElementById('info');
@@ -1334,7 +1486,8 @@
     refreshLayers();
     restyle();
 
-    world.pointOfView({ lat: c.lat, lng: c.lng, altitude: 1.1 }, 1600);
+    const nearby = closeUp && toDeg(gcDistance(pov.lat, pov.lng, c.lat, c.lng)) < 5;
+    world.pointOfView({ lat: c.lat, lng: c.lng, altitude: nearby ? pov.altitude : 1.1 }, 1600);
 
     const routes = ARCS.filter(a => a.fromId === c.id || a.toId === c.id)
       .map(a => (a.fromId === c.id ? a.toId : a.fromId));
