@@ -119,6 +119,11 @@ def main():
         if (not isinstance(modes, list) or not modes or len(set(modes)) != len(modes)
                 or any(m not in ('sea', 'air', 'rail', 'road') for m in modes)):
             err(f'route {r.get("from")} -> {r.get("to")}: modes must be a non-empty list of sea, air, rail or road')
+        if isinstance(modes, list) and 'sea' in modes:
+            path = r.get('seaPath')
+            if (not isinstance(path, list) or len(path) < 2
+                    or any(not (isinstance(p, list) and len(p) == 2 and -90 <= p[0] <= 90 and -180 <= p[1] <= 180) for p in path)):
+                err(f'route {r.get("from")} -> {r.get("to")}: sea routes need a seaPath (run tools/build_sea_lanes.py)')
         key = tuple(sorted((r.get('from'), r.get('to'))))
         if key in route_keys:
             warn(f'route {key}: listed twice')
