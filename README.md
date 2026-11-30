@@ -26,7 +26,7 @@ An interactive 3D globe showing every national capital, the world's largest citi
 - Rankings panel: top 50 cities by population, GDP or GDP per capita (all cities, economic centers or capitals, highest or lowest first); click a row to fly there
 - Compare mode: pick two cities to see population, GDP, GDP per capita, live local times, time difference, distance and shared industries side by side, linked by a dashed arc
 - Shipping methods for every trade route (sea, air, rail, road), shown in route tooltips and panels, with a ship, plane, train or truck moving back and forth along the route for each one. Chips under Trade routes show or hide each method; click a vehicle to open its route. Ships sail realistic sea lanes between ports (through Suez, Malacca and so on), and a selected route shows its lane as a dotted line. Vehicles start hidden if the system asks for reduced motion
-- Live day/night terminator with city lights on the night side
+- Live day/night terminator with city lights on the night side, also on the satellite imagery (NASA Black Marble night lights)
 - Satellite imagery (Esri World Imagery) when zoomed in close, down to the scale of a single city; it can be switched off, and the standard globe image is used if the imagery can't load
 - Close-up view: zoomed right in, cities get readable name pins and a card shows which city you're over (with local time and a Details button) or points the way to the nearest one
 - Click empty globe (or press Esc) to deselect
