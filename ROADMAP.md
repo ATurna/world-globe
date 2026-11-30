@@ -4,7 +4,8 @@ Ideas and planned work for the globe. Each item says what it is, why it's worth 
 
 ## Next
 
-Nothing scheduled; pick something from Later.
+### Increase the number of cities
+Increase the amount of cities to an undetermined amount.
 
 ## Later
 
