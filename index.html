@@ -874,9 +874,11 @@
   const NIGHT_TILE = (x, y, l) => `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/${l}/${y}/${x}.png`;
   const NIGHT_MAX_LEVEL = 8;
   // Kept in order of last use; past NIGHT_KEEP the least recently used are freed
-  // (except the preloaded level-2 tiles), so long sessions don't fill up GPU memory
+  // (except the preloaded level-2 tiles), so long sessions don't fill up GPU memory.
+  // Phones, tablets and low-memory devices keep fewer than desktops.
   const nightTex = new Map(); // "l/x/y" -> { value: texture or null }
-  const NIGHT_PRELOAD_LEVEL = 2, NIGHT_KEEP = 150;
+  const lowMemory = window.matchMedia('(pointer: coarse)').matches || (navigator.deviceMemory || 8) <= 4;
+  const NIGHT_PRELOAD_LEVEL = 2, NIGHT_KEEP = lowMemory ? 150 : 500;
   function trimNight() {
     const keep = NIGHT_KEEP + 4 ** NIGHT_PRELOAD_LEVEL;
     for (const [key, slot] of nightTex) {
