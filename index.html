@@ -409,7 +409,7 @@
 
 <div id="hud" class="panel" hidden aria-live="polite"></div>
 
-<div id="attrib" hidden>Imagery: Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community · Powered by Esri</div>
+<div id="attrib" hidden>Imagery: Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community · Powered by Esri · Night lights: NASA Black Marble (GIBS)</div>
 
 <div id="note" class="panel">
   ⓘ All figures (metro population, metro GDP in nominal US$, industries, routes, port throughput, country totals) are approximate estimates for illustration only.
@@ -785,23 +785,29 @@
   dayNightToggle.addEventListener('change', () => updateDayNight());
 
   // ---------- Satellite imagery ----------
-  // Zoomed out, the globe shows the image above with day/night shading. Zoomed in past
-  // TILES_ON, Esri World Imagery tiles take over (day/night fades out first, between
-  // altitudes 1.2 and 0.9). TILES_OFF is a little higher so it doesn't flicker at the edge.
+  // Zoomed out, the globe shows the image above. Zoomed in past TILES_ON, Esri World
+  // Imagery tiles take over; TILES_OFF is a little higher so it doesn't flicker at the edge.
   // The image sphere stays drawn just under the tiles, so gaps show it rather than black.
+  // Esri's imagery is daytime only, so the tiles get the same day/night shading as the
+  // globe, with NASA's Black Marble city lights (see shadeTiles) on the night side.
   const ESRI_TILE = (x, y, l) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${l}/${y}/${x}`;
-  const TILES_ON = 0.85, TILES_OFF = 0.95, DN_FADE_TOP = 1.2, DN_FADE_BOTTOM = 0.9, SHRINK_FROM = 0.9;
+  const TILES_ON = 0.85, TILES_OFF = 0.95, SHRINK_FROM = 0.9;
   const sat = { available: null, on: false };
   const satToggle = document.getElementById('tg-satellite');
   const attribEl = document.getElementById('attrib');
   const satWanted = () => sat.available === true && satToggle.checked;
   world.globeTileEngineMaxLevel(18);
 
-  let globeMesh = null;
-  world.scene().traverse(o => { if (o.isMesh && o.material === world.globeMaterial()) globeMesh = o; });
-  if (globeMesh) {
+  // The globe sphere and the tile engine (its sibling), looked up once the scene is built
+  let globeMesh = null, tileEngine = null;
+  function findGlobe() {
+    if (globeMesh) return true;
+    world.scene().traverse(o => { if (!globeMesh && o.isMesh && o.material === world.globeMaterial()) globeMesh = o; });
+    if (!globeMesh) return false;
+    tileEngine = globeMesh.parent.children.find(o => o !== globeMesh && o.isGroup) || null;
     // globe.gl hides its sphere whenever tiles are set; keep it showing underneath them
     Object.defineProperty(globeMesh, 'visible', { get: () => true, set: () => {} });
+    return true;
   }
 
   // Loads one tile to check the service answers (and allows use as a WebGL texture)
@@ -831,7 +837,7 @@
   function setTiles(on) {
     if (sat.on === on) return;
     sat.on = on;
-    if (globeMesh) globeMesh.scale.setScalar(on ? 0.995 : 1);
+    if (findGlobe()) globeMesh.scale.setScalar(on ? 0.995 : 1);
     world.globeTileEngineUrl(on ? ESRI_TILE : null);
     attribEl.hidden = !on;
     document.body.classList.toggle('sat-on', on);
@@ -846,10 +852,84 @@
   }
 
   function updateDayNight() {
-    const fade = satWanted()
-      ? Math.min(1, Math.max(0, (pov.altitude - DN_FADE_BOTTOM) / (DN_FADE_TOP - DN_FADE_BOTTOM))) : 1;
-    DN.uDayNight.value = dayNightToggle.checked ? fade : 0;
+    DN.uDayNight.value = dayNightToggle.checked ? 1 : 0;
   }
+
+  // Night side of the tiles: each tile's material gets the globe's day/night shader, with
+  // the matching Black Marble tile as its night map. Black Marble stops at level 8, so
+  // deeper tiles use the part of their level-8 ancestor that covers them.
+  const NIGHT_TILE = (x, y, l) => `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/${l}/${y}/${x}.png`;
+  const NIGHT_MAX_LEVEL = 8;
+  const nightTex = new Map(); // "l/x/y" -> { value: texture or null }
+  function nightMapFor(x, y, l) {
+    const key = `${l}/${x}/${y}`;
+    if (nightTex.has(key)) return nightTex.get(key);
+    const slot = { value: null };
+    nightTex.set(key, slot);
+    const dayMap = world.globeMaterial().map;
+    if (!dayMap) return slot;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const tex = new dayMap.constructor(img);
+      tex.colorSpace = dayMap.colorSpace;
+      tex.needsUpdate = true;
+      slot.value = tex;
+    };
+    img.src = NIGHT_TILE(x, y, l);
+    return slot;
+  }
+  function shadeTile(mesh) {
+    const mat = mesh.material;
+    const m = /tile\/(\d+)\/(\d+)\/(\d+)/.exec((mat.map.image && mat.map.image.src) || '');
+    mat.userData.dnDone = true;
+    if (!m) return;
+    const [l, y, x] = m.slice(1).map(Number);
+    const k = Math.max(0, l - NIGHT_MAX_LEVEL), n = 2 ** k;
+    const px = x >> k, py = y >> k;
+    const slot = nightMapFor(px, py, l - k);
+    // Where this tile sits inside the night tile (texture v runs bottom to top)
+    const scale = [1 / n, 1 / n], offset = [(x - px * n) / n, 1 - (y - py * n + 1) / n];
+    mat.onBeforeCompile = shader => {
+      Object.assign(shader.uniforms, {
+        uSunDir: DN.uSunDir, uDayNight: DN.uDayNight,
+        uNightMap: { get value() { return slot.value; } },
+        uHasNight: { get value() { return slot.value ? 1 : 0; } },
+        uNightScale: { value: scale }, uNightOffset: { value: offset },
+        uDetail: { value: Math.min(1, Math.max(0, (l - 5) / 4)) }
+      });
+      shader.vertexShader = 'varying vec3 vDnNormal;\nvarying vec2 vDnUv;\n' + shader.vertexShader.replace(
+        '#include <beginnormal_vertex>',
+        '#include <beginnormal_vertex>\n  vDnNormal = normalize(mat3(modelMatrix) * objectNormal);\n  vDnUv = uv;');
+      shader.fragmentShader = [
+        'uniform vec3 uSunDir;', 'uniform sampler2D uNightMap;', 'uniform float uHasNight;', 'uniform float uDayNight;',
+        'uniform vec2 uNightScale;', 'uniform vec2 uNightOffset;', 'uniform float uDetail;',
+        'varying vec3 vDnNormal;', 'varying vec2 vDnUv;', ''
+      ].join('\n') + shader.fragmentShader.replace('#include <tonemapping_fragment>', `
+        {
+          float dayMix = smoothstep(-0.08, 0.12, dot(normalize(vDnNormal), uSunDir));
+          vec3 nightCol = gl_FragColor.rgb * 0.12;
+          if (uHasNight > 0.5) {
+            vec3 lights = texture2D(uNightMap, vDnUv * uNightScale + uNightOffset).rgb;
+            // Far out: lights drawn on top, like the globe image. Close in, the coarse
+            // lights instead light up the sharp daytime imagery in a warm street-light tone.
+            vec3 lit = gl_FragColor.rgb * lights * vec3(1.7, 1.35, 0.9) + lights * vec3(0.12, 0.09, 0.05);
+            nightCol += mix(lights * 1.3, lit, uDetail);
+          }
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(nightCol, gl_FragColor.rgb, dayMix), uDayNight);
+        }
+        #include <tonemapping_fragment>`);
+    };
+    mat.customProgramCacheKey = () => 'tile-day-night';
+    mat.needsUpdate = true;
+  }
+  // Tiles arrive one by one as they load, so new ones are picked up a few times a second
+  setInterval(() => {
+    if (!sat.on || !tileEngine) return;
+    for (const o of tileEngine.children) {
+      if (o.isMesh && o.material && o.material.map && !o.material.userData.dnDone) shadeTile(o);
+    }
+  }, 200);
 
   let shrinkTimer = 0;
   function onSatelliteZoom() {
