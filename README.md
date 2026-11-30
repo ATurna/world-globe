@@ -24,9 +24,10 @@ An interactive 3D globe showing every national capital, the world's largest citi
   - Culture, Languages & Social Norms (most spoken language, largest religion)
   - Safety, Security & Global Relations (homicide rate, military spending, military alliances)
 - Rankings panel: top 50 cities by population, GDP or GDP per capita (all cities, economic centers or capitals, highest or lowest first); click a row to fly there
+- Compare mode: pick two cities to see population, GDP, GDP per capita, live local times, time difference, distance and shared industries side by side, linked by a dashed arc
 - Live day/night terminator with city lights on the night side
 - Click empty globe (or press Esc) to deselect
-- Shareable links: `#tokyo-jp` (or `#Tokyo`) opens a city, `#port/rotterdam-nl` a port, `#route/london-gb/new-york-us` a route
+- Shareable links: `#tokyo-jp` (or `#Tokyo`) opens a city, `#port/rotterdam-nl` a port, `#route/london-gb/new-york-us` a route, `#compare/tokyo-jp/london-gb` a comparison
 - Collapsible controls panel (collapsed by default on phones)
 
 ## How to run

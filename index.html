@@ -49,7 +49,8 @@
   #controls.collapsed #controls-body { display: none; }
   #controls.collapsed h1 { margin: 0; }
   #controls.collapsed #controls-toggle { transform: rotate(-90deg); }
-  .panel-actions { margin-top: 12px; }
+  .panel-actions { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .copy-link[hidden] { display: none; }
   .copy-link {
     font-size: 12px; padding: 5px 10px; border-radius: 6px; cursor: pointer; font-family: inherit;
     background: rgba(255, 255, 255, 0.06); border: 1px solid var(--border); color: var(--text);
@@ -139,6 +140,28 @@
   .coords { font-size: 11px; color: var(--muted); margin-top: 12px; }
   .routes { font-size: 12px; margin-top: 10px; color: var(--text); }
   .routes b { color: var(--muted); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; display: block; margin-bottom: 4px; }
+
+  /* Compare mode */
+  #info.compare { width: 380px; }
+  .badge.compare { background: rgba(255, 255, 255, 0.1); color: var(--text); border: 1px solid rgba(255, 255, 255, 0.4); }
+  .pick-msg {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+    font-size: 12px; line-height: 1.45; padding: 8px 8px 8px 10px; margin-top: 12px; border-radius: 8px;
+    background: rgba(255, 255, 255, 0.08); border: 1px dashed rgba(255, 255, 255, 0.5);
+  }
+  .pick-msg > button { background: none; border: none; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; }
+  .pick-msg > button:hover { color: var(--text); }
+  .cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin-bottom: 12px; }
+  .cmp-name { font-size: 16px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+  .cmp-name .link { color: inherit; text-decoration-color: rgba(255, 255, 255, 0.3); }
+  .cmp-name .sub, .cmp-kind { font-size: 11px; font-weight: 400; margin-top: 2px; }
+  .cmp-name .sub { color: var(--muted); }
+  .cmp-label { grid-column: 1 / -1; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; margin-top: 6px; }
+  .cmp-cell { background: rgba(255, 255, 255, 0.05); border-radius: 8px; padding: 6px 10px 8px; min-width: 0; }
+  .cmp-cell .value { font-size: 16px; font-weight: 600; }
+  .cmp-cell .sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .cmp-bar { display: block; height: 4px; min-width: 2px; margin-top: 6px; border-radius: 2px; background: rgba(79, 209, 255, 0.4); }
+  .cmp-cell.lead .cmp-bar { background: var(--city); }
 
   /* Heatmap controls + legend */
   .map-mode { margin: 10px 0 6px; }
@@ -232,6 +255,7 @@
     #controls { width: calc(100vw - 32px); }
     #info { top: auto; bottom: 56px; left: 16px; right: 16px; width: auto; max-height: 55vh; transform: translateY(140%); }
     #info.open { transform: translateY(0); }
+    #info.compare { width: auto; }
     #legend { right: auto; left: 16px; width: 200px; }
     body.info-open #legend { display: none; }
     #rankings { top: auto; bottom: 56px; left: 16px; right: 16px; width: auto; max-height: 55vh; }
@@ -281,7 +305,7 @@
   <label class="toggle"><input type="checkbox" id="tg-daynight" checked />Day / night (live)</label>
   <label class="toggle"><input type="checkbox" id="tg-rotate" checked />Auto-rotate</label>
 
-  <div class="hint">Drag to spin · Scroll to zoom · Click a city or trade route for details · Click an industry to highlight it · Open Rankings to compare cities · Click empty globe to deselect.<br />Point size reflects metro population. Zoom in for more labels.</div>
+  <div class="hint">Drag to spin · Scroll to zoom · Click a city or trade route for details · Click an industry to highlight it · Use "Compare with…" in a city's panel to see two cities side by side · Open Rankings to rank cities · Click empty globe to deselect.<br />Point size reflects metro population. Zoom in for more labels.</div>
   </div>
 </div>
 
@@ -370,7 +394,8 @@
   const fmtCoord = (lat, lng) => `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'}, ${Math.abs(lng).toFixed(2)}°${lng >= 0 ? 'E' : 'W'}`;
   const fmtKm = km => `${Math.round(km / 10) * 10}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + ' km';
   // A city is "focused" if selected, or an endpoint of the selected route
-  const isFocused = c => c === selected || (selectedArc && (c.id === selectedArc.fromId || c.id === selectedArc.toId));
+  const isFocused = c => c === selected || (selectedArc && (c.id === selectedArc.fromId || c.id === selectedArc.toId))
+    || (inCompare() && (c === cmp.a || c === cmp.b));
   const kindOf = c => (c.hub ? 'hub' : c.capital ? 'capital' : 'city');
   const typeOf = c => (isFocused(c) ? 'selected' : kindOf(c));
   const kindText = c => [c.hub && (isGlobalHub(c) ? 'Global economic centre' : 'Economic centre'),
@@ -378,6 +403,7 @@
     .filter(Boolean).join(' · ');
   // true = highlighted, false = dimmed, null = nothing selected (normal)
   const arcFocus = a => selectedArc ? a === selectedArc
+    : inCompare() ? linksCompare(a)
     : selected ? (a.fromId === selected.id || a.toId === selected.id) : null;
   // The 3D label font has no accented glyphs, so labels use plain letters
   const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -396,11 +422,19 @@
   }
   const fmtHm = min => `${Math.floor(min / 60)}${min % 60 ? `:${String(min % 60).padStart(2, '0')}` : ''}`;
   const fmtOffset = min => `UTC${min < 0 ? '−' : '+'}${fmtHm(Math.abs(min))}`;
-  function fmtDiff(min) {
-    if (!min) return 'same time as you';
+  // A length of time in minutes as "9 h", "45 min" or "5 h 30 min"
+  function fmtSpan(min) {
     const a = Math.abs(min), h = Math.floor(a / 60), m = a % 60;
-    return `${h ? `${h} h` : ''}${h && m ? ' ' : ''}${m ? `${m} min` : ''} ${min > 0 ? 'ahead of' : 'behind'} you`;
+    return `${h ? `${h} h` : ''}${h && m ? ' ' : ''}${m ? `${m} min` : ''}`;
   }
+  const fmtDiff = min => (min ? `${fmtSpan(min)} ${min > 0 ? 'ahead of' : 'behind'} you` : 'same time as you');
+  const timeFormat = tz => {
+    try {
+      return new Intl.DateTimeFormat(undefined, { timeZone: tz, weekday: 'short', hour: 'numeric', minute: '2-digit' });
+    } catch {
+      return null; // unknown time zone
+    }
+  };
 
   // Great-circle helpers (degrees in, radians/degrees out)
   const toRad = d => d * Math.PI / 180, toDeg = r => r * 180 / Math.PI;
@@ -443,6 +477,11 @@
   let labelTimer = 0, lastLabelPov = null;
   let highlightIndustry = null;
   let clockTimer = 0;
+  // Compare mode: a is picked first, b second. While picking, a is also the selected city.
+  const cmp = { a: null, b: null, picking: false };
+  let cmpArc = null;
+  const inCompare = () => !!(cmp.a && cmp.b);
+  const linksCompare = a => (a.fromId === cmp.a.id && a.toId === cmp.b.id) || (a.fromId === cmp.b.id && a.toId === cmp.a.id);
   const matchesInd = c => !highlightIndustry || c.ind.includes(highlightIndustry);
   // Ports are thin teal points sized by container throughput
   const portRadius = p => 0.12 + Math.sqrt(p.teu) * 0.06;
@@ -538,18 +577,21 @@
     .onLabelClick(c => selectCity(c))
 
     // Trade route arcs
-    .arcColor(a => (arcFocus(a) === false
+    // (plus a static white dashed arc linking the two cities in compare mode)
+    .arcColor(a => (a.isCompare ? 'rgba(255, 255, 255, 0.9)' : arcFocus(a) === false
       ? ['rgba(255, 209, 102, 0.12)', 'rgba(255, 79, 163, 0.12)']
       : ['rgba(255, 209, 102, 0.95)', 'rgba(255, 79, 163, 0.95)']))
-    .arcStroke(a => (arcFocus(a) === true ? 0.9 : 0.45))
-    .arcDashLength(0.4)
-    .arcDashGap(0.25)
-    .arcDashInitialGap(() => Math.random())
-    .arcDashAnimateTime(a => a.animTime)
+    .arcStroke(a => (a.isCompare ? 0.5 : arcFocus(a) === true ? 0.9 : 0.45))
+    .arcDashLength(a => (a.isCompare ? 0.015 : 0.4))
+    .arcDashGap(a => (a.isCompare ? 0.012 : 0.25))
+    .arcDashInitialGap(a => (a.isCompare ? 0 : Math.random()))
+    .arcDashAnimateTime(a => (a.isCompare ? 0 : a.animTime))
     .arcAltitudeAutoScale(0.4)
     .arcsTransitionDuration(800)
-    .arcLabel(a => `<div class="tooltip"><b>${esc(a.from)} ⇄ ${esc(a.to)}</b><br/>${esc(a.label)}</div>`)
-    .onArcClick(a => selectRoute(a))
+    .arcLabel(a => (a.isCompare
+      ? `<div class="tooltip"><b>${esc(a.from)} ↔ ${esc(a.to)}</b><br/>Comparing · ~${fmtKm(a.km)} apart</div>`
+      : `<div class="tooltip"><b>${esc(a.from)} ⇄ ${esc(a.to)}</b><br/>${esc(a.label)}</div>`))
+    .onArcClick(a => { if (!a.isCompare) selectRoute(a); })
 
     // Country borders (filled once the GeoJSON loads); also the heatmap
     .polygonCapColor(f => heatColor(f))
@@ -915,7 +957,8 @@
   }
 
   function refreshArcs() {
-    world.arcsData(state.arcs ? ARCS : []);
+    // The compare arc isn't a trade route, so it shows even with routes switched off
+    world.arcsData((state.arcs ? ARCS : []).concat(cmpArc ? [cmpArc] : []));
   }
 
   // Re-evaluate accessor-driven styles after selection changes
@@ -939,7 +982,13 @@
 
   function selectCity(c) {
     if (!c) return;
+    // While picking a second city, any city chosen (globe, search, rankings, links) completes the pair
+    if (cmp.picking) {
+      if (c !== cmp.a) startCompare(cmp.a, c);
+      return;
+    }
     stopClock();
+    endCompare();
     selected = c;
     selectedArc = null;
     selectedPort = null;
@@ -973,19 +1022,15 @@
       ${routes.length ? `<div class="routes"><b>Trade links</b>${routes.map(cityLink).join(' · ')}</div>` : ''}
       ${portsByCity.has(c.id) ? `<div class="routes"><b>Ports</b>${portsByCity.get(c.id).map(portLink).join(' · ')}</div>` : ''}
       <div class="coords">${fmtCoord(c.lat, c.lng)} · figures approximate</div>`;
-    openInfo(c.id);
+    openInfo(c.id, '<button class="copy-link" data-compare title="Compare this city with another one">Compare with…</button>');
     startClock(c);
   }
 
   // Live local time for the open city
   function startClock(c) {
     const timeEl = document.getElementById('local-time'), offEl = document.getElementById('local-offset');
-    let fmt;
-    try {
-      fmt = new Intl.DateTimeFormat(undefined, { timeZone: c.tz, weekday: 'short', hour: 'numeric', minute: '2-digit' });
-    } catch {
-      return; // unknown time zone: leave the dash
-    }
+    const fmt = timeFormat(c.tz);
+    if (!fmt) return; // unknown time zone: leave the dash
     const tick = () => {
       const now = new Date();
       const off = tzOffsetMin(c.tz, now);
@@ -996,6 +1041,131 @@
     clockTimer = setInterval(tick, 1000);
   }
   function stopClock() { clearInterval(clockTimer); clockTimer = 0; }
+
+  // ---------- Compare mode ----------
+  function beginPick() {
+    if (!selected || cmp.picking) return;
+    cmp.a = selected;
+    cmp.picking = true;
+    const actions = infoBody.querySelector('.panel-actions');
+    infoBody.querySelector('[data-compare]').hidden = true;
+    actions.insertAdjacentHTML('beforebegin', `
+      <div class="pick-msg" id="pick-msg">
+        <span>Pick a second city to compare with <b>${esc(selected.name)}</b>: click one on the globe,
+        <button class="link" data-pick-search>search</button>${isPhone() ? '' : ' or choose from <button class="link" data-pick-rank>Rankings</button>'}.</span>
+        <button data-pick-cancel title="Cancel (Esc)" aria-label="Cancel picking">×</button>
+      </div>`);
+    document.getElementById('pick-msg').scrollIntoView({ block: 'nearest' });
+  }
+
+  function cancelPick() {
+    if (!cmp.picking) return;
+    cmp.picking = false;
+    cmp.a = null;
+    const msg = document.getElementById('pick-msg');
+    if (msg) msg.remove();
+    const btn = infoBody.querySelector('[data-compare]');
+    if (btn) btn.hidden = false;
+  }
+
+  // Leave compare mode (and picking) without touching the info panel
+  function endCompare() {
+    const hadArc = !!cmpArc;
+    cmp.a = cmp.b = null;
+    cmp.picking = false;
+    cmpArc = null;
+    infoEl.classList.remove('compare');
+    if (hadArc) refreshArcs();
+  }
+
+  function startCompare(a, b) {
+    if (!a || !b || a === b) return;
+    stopClock();
+    cmp.a = a;
+    cmp.b = b;
+    cmp.picking = false;
+    selected = null;
+    selectedArc = null;
+    selectedPort = null;
+    const d = gcDistance(a.lat, a.lng, b.lat, b.lng);
+    cmpArc = { isCompare: true, startLat: a.lat, startLng: a.lng, endLat: b.lat, endLng: b.lng,
+      from: a.name, to: b.name, fromId: a.id, toId: b.id, km: d * 6371 };
+    setAutoRotate(false);
+    refreshLayers();
+    refreshArcs();
+    restyle();
+
+    // Frame both cities, as for a trade route
+    const mid = gcMidpoint(a.lat, a.lng, b.lat, b.lng);
+    world.pointOfView({ ...mid, altitude: Math.min(3, Math.max(1.2, 0.6 + d * 1.1)) }, 1600);
+
+    const metrics = [
+      ['Metro population', c => c.pop, v => `~${fmtPop(v)}`],
+      ['Metro GDP', c => c.gdp, v => `~${fmtGdp(v)}`],
+      ['GDP per capita', perCapita, v => `~${fmtUsd(v)}`]
+    ];
+    const head = [a, b].map(c => `
+      <div class="cmp-name">${cityLink(c.id)}
+        <div class="sub">${esc(c.country)}</div>
+        <div class="cmp-kind" style="color:${COLORS[kindOf(c)]}">${esc(kindText(c))}</div>
+      </div>`).join('');
+    const rows = metrics.map(([label, get, fmt]) => {
+      const va = get(a), vb = get(b), max = Math.max(va, vb), min = Math.min(va, vb);
+      const cells = [[va, b], [vb, a]].map(([v, other]) => {
+        const lead = va !== vb && v === max;
+        const ratio = lead && min > 0 ? `<div class="sub">${(max / min).toFixed(1)}× ${esc(other.name)}</div>` : '';
+        return `<div class="cmp-cell${lead ? ' lead' : ''}"><div class="value">${fmt(v)}</div>${ratio}
+          <i class="cmp-bar" style="width:${max > 0 ? ((v / max) * 100).toFixed(1) : 0}%"></i></div>`;
+      }).join('');
+      return `<div class="cmp-label">${label}</div>${cells}`;
+    }).join('');
+    const times = ['a', 'b'].map(k =>
+      `<div class="cmp-cell"><div class="value" id="cmp-time-${k}">—</div><div class="sub" id="cmp-off-${k}"></div></div>`).join('');
+    const shared = a.ind.filter(i => b.ind.includes(i));
+    const route = ARCS.find(linksCompare);
+
+    infoBody.innerHTML = `
+      <h2>${esc(a.name)} vs ${esc(b.name)}</h2>
+      <div class="country">${esc(a.country)}${a.country === b.country ? '' : ` · ${esc(b.country)}`}</div>
+      <span class="badge compare">Comparing two cities</span>
+      <div class="cmp">
+        ${head}
+        ${rows}
+        <div class="cmp-label">Local time</div>${times}
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="label">Distance</div><div class="value">~${fmtKm(d * 6371)}</div><div class="sub">great-circle</div></div>
+        <div class="stat"><div class="label">Time difference</div><div class="value" id="cmp-diff">—</div><div class="sub" id="cmp-diff-text"></div></div>
+      </div>
+      <div class="ind-title">Industries in common</div>
+      ${shared.length
+        ? `<div class="tags">${shared.map(i => `<button class="tag${i === highlightIndustry ? ' active' : ''}" data-ind="${esc(i)}" title="Highlight every city with ${esc(i)}">${esc(i)}</button>`).join('')}</div>`
+        : '<div class="city-note" style="margin:0">None of their key industries match.</div>'}
+      ${route ? `<div class="routes"><b>Trade route</b>${esc(route.label)}</div>` : ''}
+      <div class="coords">Figures approximate · GDP is nominal US$</div>`;
+    openInfo(`compare/${a.id}/${b.id}`, '<button class="copy-link" data-repick title="Keep the first city and pick a different second one">Pick another city</button>', true);
+    startCompareClock(a, b);
+  }
+
+  // Live local times for both cities, plus the gap between them
+  function startCompareClock(a, b) {
+    const fa = timeFormat(a.tz), fb = timeFormat(b.tz);
+    if (!fa || !fb) return;
+    const $ = id => document.getElementById(id);
+    const tick = () => {
+      const now = new Date();
+      const oa = tzOffsetMin(a.tz, now), ob = tzOffsetMin(b.tz, now), diff = ob - oa;
+      $('cmp-time-a').textContent = fa.format(now);
+      $('cmp-time-b').textContent = fb.format(now);
+      $('cmp-off-a').textContent = fmtOffset(oa);
+      $('cmp-off-b').textContent = fmtOffset(ob);
+      $('cmp-diff').textContent = diff ? fmtSpan(diff) : 'None';
+      $('cmp-diff-text').textContent = diff
+        ? `${b.name} is ${diff > 0 ? 'ahead of' : 'behind'} ${a.name}` : 'Same local time';
+    };
+    tick();
+    clockTimer = setInterval(tick, 1000);
+  }
 
   // ---------- Industry highlight ----------
   const chipEl = document.getElementById('ind-chip');
@@ -1021,6 +1191,7 @@
   function selectPort(p) {
     if (!p) return;
     stopClock();
+    endCompare();
     selectedPort = p;
     selected = null;
     selectedArc = null;
@@ -1048,6 +1219,7 @@
   function selectRoute(a) {
     if (!a) return;
     stopClock();
+    endCompare();
     selectedArc = a;
     selected = null;
     selectedPort = null;
@@ -1073,9 +1245,10 @@
     openInfo(`route/${a.fromId}/${a.toId}`);
   }
 
-  function openInfo(hash) {
+  function openInfo(hash, actions = '', wide = false) {
     infoBody.insertAdjacentHTML('beforeend',
-      '<div class="panel-actions"><button class="copy-link" data-copy-link>Copy link</button></div>');
+      `<div class="panel-actions"><button class="copy-link" data-copy-link>Copy link</button>${actions}</div>`);
+    infoEl.classList.toggle('compare', wide);
     infoEl.classList.add('open');
     document.body.classList.add('info-open');
     setHash(hash);
@@ -1088,7 +1261,9 @@
     setHash('');
     infoEl.classList.remove('open');
     document.body.classList.remove('info-open');
-    if (!selected && !selectedArc && !selectedPort) return;
+    const wasComparing = inCompare();
+    endCompare();
+    if (!selected && !selectedArc && !selectedPort && !wasComparing) return;
     selected = null;
     selectedArc = null;
     selectedPort = null;
@@ -1106,6 +1281,18 @@
     if (portBtn) selectPort(portById.get(portBtn.dataset.port));
     const tag = e.target.closest('[data-ind]');
     if (tag) setIndustry(tag.dataset.ind);
+    if (e.target.closest('[data-compare]')) beginPick();
+    if (e.target.closest('[data-pick-cancel]')) cancelPick();
+    if (e.target.closest('[data-pick-search]')) {
+      setControlsCollapsed(false, false);
+      searchEl.focus();
+    }
+    if (e.target.closest('[data-pick-rank]')) setRankingsOpen(true);
+    if (e.target.closest('[data-repick]')) {
+      const a = cmp.a;
+      selectCity(a);
+      beginPick();
+    }
   });
 
   // ---------- Toggles ----------
@@ -1210,6 +1397,7 @@
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && document.activeElement !== searchEl) {
       if (highlightIndustry) setIndustry(null);
+      else if (cmp.picking) cancelPick();
       else if (selected || selectedArc || selectedPort || infoEl.classList.contains('open')) clearSelection();
       else if (rank.open) setRankingsOpen(false);
     }
@@ -1229,7 +1417,8 @@
     `${CITIES.filter(c => c.hub).length} economic centres · ${PORTS.length} ports`;
 
   // ---------- Shareable links ----------
-  // #tokyo-jp or #Tokyo opens a city, #route/<from>/<to> a route, #port/<id> a port
+  // #tokyo-jp or #Tokyo opens a city, #route/<from>/<to> a route, #port/<id> a port,
+  // #compare/<a>/<b> two cities side by side
   function setHash(hash) {
     const url = location.pathname + location.search + (hash ? `#${hash}` : '');
     if (url !== location.pathname + location.search + location.hash) history.replaceState(null, '', url);
@@ -1246,9 +1435,16 @@
     try { raw = decodeURIComponent(raw); } catch { /* keep the raw text */ }
     raw = raw.trim();
     if (!raw) return;
+    cancelPick();
     const [kind, ...rest] = raw.split('/');
     let ok = false;
-    if (kind.toLowerCase() === 'route' && rest.length === 2) {
+    if (kind.toLowerCase() === 'compare' && rest.length === 2) {
+      const [a, b] = rest.map(r => findCityOrPort(r)).map(x => (x && !x.isPort ? x : null));
+      if (a && b && a !== b) {
+        startCompare(a, b);
+        ok = true;
+      }
+    } else if (kind.toLowerCase() === 'route' && rest.length === 2) {
       const [a, b] = rest.map(r => (findCityOrPort(r) || {}).id);
       const arc = ARCS.find(x => (x.fromId === a && x.toId === b) || (x.fromId === b && x.toId === a));
       if (arc) {
@@ -1270,7 +1466,7 @@
         ok = true;
       }
     }
-    if (!ok) msgEl.textContent = `The link "#${raw}" doesn't match a city, port or route.`;
+    if (!ok) msgEl.textContent = `The link "#${raw}" doesn't match a city, port, route or comparison.`;
   }
 
   async function copyLink(btn) {
@@ -1326,10 +1522,11 @@
 
   function markRankSelected() {
     if (!rank.open) return;
-    const id = selected ? selected.id : null;
+    const ids = inCompare() ? [cmp.a.id, cmp.b.id] : selected ? [selected.id] : [];
+    const id = ids.join('/') || null;
     let activeRow = null;
     rankList.querySelectorAll('.rank-row').forEach(b => {
-      const on = b.dataset.city === id;
+      const on = ids.includes(b.dataset.city);
       b.classList.toggle('active', on);
       if (on) activeRow = b;
     });
